@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
-local Route = require(RS.V1.Route)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
@@ -85,9 +84,6 @@ local function flat(v: Vector3) return Vector3.new(v.X, 0, v.Z) end
 
 --- Called by EnemyService per enemy per tick. Returns true if this enemy is held in place.
 function Hero.contact(e, dt: number, now: number): boolean
-	if now < e.blockedUntil then
-		-- keep damaging whoever is holding it
-	end
 	local held = false
 	for _, h in Hero.heroes do
 		if h.defeatedUntil <= now and (h.mode == "Wall" or h.mode == "Mobile") then
@@ -101,7 +97,10 @@ function Hero.contact(e, dt: number, now: number): boolean
 				end
 				if held or now < e.blockedUntil then
 					damageHero(h, e.def.dps * dt)
-					if h.mode == "Wall" then Telemetry.contrib(h.player.UserId, "wallSeconds", dt) end
+					if h.mode == "Wall" and h.wallTick ~= now then -- once per hero per tick, not per enemy
+						h.wallTick = now
+						Telemetry.contrib(h.player.UserId, "wallSeconds", dt)
+					end
 				end
 			end
 		end

@@ -140,6 +140,16 @@ C.PARTIAL_REWARD = 0.25 -- fraction of a BRU for a valid lost match (provisional
 -- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
 C.PLACES = { kingdom = 0, battle = 0, enabled = false }
 C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
+-- Royal Treasury (handout §4): 7 fixed claims, one per UTC day, missed days never reset the cycle. Provisional values from the handout.
+C.TREASURY = {
+	{ wood = 5, stone = 2, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 2, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 10, stone = 5, iron = 1, gold = 7, food = 2 },
+	{ wood = 15, stone = 7, iron = 2, gold = 6, food = 3 }, -- day 7: Royal Supply Chest (fixed bundle)
+}
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level

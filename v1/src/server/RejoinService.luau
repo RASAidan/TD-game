@@ -1,7 +1,6 @@
 --!nonstrict
 -- SKELETON: non-host rejoin within Config.REJOIN.seconds. Holds the leaver's slot (towers stay, hero despawns).
 -- TODO(deep): restore hero loadout/cooldowns, reclaim tower ownership, host-leaves => match ends rule, telemetry.
-local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Telemetry = require(script.Parent.Telemetry)

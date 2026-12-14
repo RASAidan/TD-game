@@ -15,7 +15,7 @@ local jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:
 local function default()
 	local res = {}
 	for _, r in Config.RESOURCES do res[r] = 0 end
-	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
+	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, treasury = { claims = 0, lastDay = -1, history = {} }, lock = nil }
 end
 
 local function retry(fn)
@@ -59,6 +59,19 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	table.insert(p.recentMatchIds, matchId)
 	if #p.recentMatchIds > 20 then table.remove(p.recentMatchIds, 1) end
 	return true
+end
+
+--- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).
+function Profile.save(player: Player): boolean
+	local p = Profile.loaded[player.UserId]
+	if not p or p.temporary then return false end
+	return (retry(function()
+		store:UpdateAsync("p_" .. player.UserId, function(old)
+			if old and old.lock and old.lock.job ~= jobId then return nil end
+			p.lock = { job = jobId, t = os.time() }
+			return p
+		end)
+	end))
 end
 
 function Profile.release(player: Player)

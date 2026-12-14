@@ -245,6 +245,7 @@ function Match.request(p, d)
 	if type(d) ~= "table" or type(d.type) ~= "string" then return end
 	local t = d.type
 	local building = s.phase == "Preparation" or s.phase == "WaveActive"
+	local heroOk = building or s.phase == "Lobby" -- hero keys/buttons also work in the lobby for practice
 	if t == "start" then
 		if isHost(p) and s.phase == "Lobby" then
 			s.wave = 1
@@ -277,7 +278,7 @@ function Match.request(p, d)
 		end
 	elseif t == "target" and building and type(d.id) == "number" and type(d.mode) == "string" then
 		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
-	elseif building and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
+	elseif heroOk and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
 		Hero.request(p, d)
 	elseif t == "restart" then
 		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end

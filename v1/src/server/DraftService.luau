@@ -30,7 +30,7 @@ end
 
 local function counts()
 	local c = table.create(#st.options, 0)
-	for _, idx in st.votes do c[idx] += 1 end
+	for uid, idx in st.votes do if Players:GetPlayerByUserId(uid) then c[idx] += 1 end end -- leavers do not count
 	return c
 end
 

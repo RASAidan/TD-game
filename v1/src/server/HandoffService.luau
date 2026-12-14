@@ -1,7 +1,6 @@
 --!nonstrict
 -- SKELETON: Kingdom -> Battle handoff via reserved server + match ticket, and Battle -> Kingdom return.
 -- Disabled until Config.PLACES ids are set. Real flow is marked TODO(deep).
-local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)

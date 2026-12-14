@@ -140,6 +140,16 @@ C.PARTIAL_REWARD = 0.25 -- fraction of a BRU for a valid lost match (provisional
 -- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
 C.PLACES = { kingdom = 0, battle = 0, enabled = false }
 C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
+-- Royal Treasury (handout §4): 7 fixed claims, one per UTC day, missed days never reset the cycle. Provisional values from the handout.
+C.TREASURY = {
+	{ wood = 5, stone = 2, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 2, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
+	{ wood = 10, stone = 5, iron = 1, gold = 7, food = 2 },
+	{ wood = 15, stone = 7, iron = 2, gold = 6, food = 3 }, -- day 7: Royal Supply Chest (fixed bundle)
+}
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
@@ -226,7 +236,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000001A"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000019"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000001B"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000001A"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -422,7 +432,7 @@ end
 
 local function counts()
 	local c = table.create(#st.options, 0)
-	for _, idx in st.votes do c[idx] += 1 end
+	for uid, idx in st.votes do if Players:GetPlayerByUserId(uid) then c[idx] += 1 end end -- leavers do not count
 	return c
 end
 
@@ -631,7 +641,6 @@ return EnemyService
 ]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">HandoffService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- SKELETON: Kingdom -> Battle handoff via reserved server + match ticket, and Battle -> Kingdom return.
 -- Disabled until Config.PLACES ids are set. Real flow is marked TODO(deep).
-local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -679,7 +688,6 @@ return Handoff
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
-local Route = require(RS.V1.Route)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
@@ -760,9 +768,6 @@ local function flat(v: Vector3) return Vector3.new(v.X, 0, v.Z) end
 
 --- Called by EnemyService per enemy per tick. Returns true if this enemy is held in place.
 function Hero.contact(e, dt: number, now: number): boolean
-	if now < e.blockedUntil then
-		-- keep damaging whoever is holding it
-	end
 	local held = false
 	for _, h in Hero.heroes do
 		if h.defeatedUntil <= now and (h.mode == "Wall" or h.mode == "Mobile") then
@@ -776,7 +781,10 @@ function Hero.contact(e, dt: number, now: number): boolean
 				end
 				if held or now < e.blockedUntil then
 					damageHero(h, e.def.dps * dt)
-					if h.mode == "Wall" then Telemetry.contrib(h.player.UserId, "wallSeconds", dt) end
+					if h.mode == "Wall" and h.wallTick ~= now then -- once per hero per tick, not per enemy
+						h.wallTick = now
+						Telemetry.contrib(h.player.UserId, "wallSeconds", dt)
+					end
 				end
 			end
 		end
@@ -1314,6 +1322,7 @@ function Match.request(p, d)
 	if type(d) ~= "table" or type(d.type) ~= "string" then return end
 	local t = d.type
 	local building = s.phase == "Preparation" or s.phase == "WaveActive"
+	local heroOk = building or s.phase == "Lobby" -- hero keys/buttons also work in the lobby for practice
 	if t == "start" then
 		if isHost(p) and s.phase == "Lobby" then
 			s.wave = 1
@@ -1346,7 +1355,7 @@ function Match.request(p, d)
 		end
 	elseif t == "target" and building and type(d.id) == "number" and type(d.mode) == "string" then
 		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
-	elseif building and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
+	elseif heroOk and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
 		Hero.request(p, d)
 	elseif t == "restart" then
 		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
@@ -1472,7 +1481,7 @@ local jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:
 local function default()
 	local res = {}
 	for _, r in Config.RESOURCES do res[r] = 0 end
-	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
+	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, treasury = { claims = 0, lastDay = -1, history = {} }, lock = nil }
 end
 
 local function retry(fn)
@@ -1518,6 +1527,19 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	return true
 end
 
+--- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).
+function Profile.save(player: Player): boolean
+	local p = Profile.loaded[player.UserId]
+	if not p or p.temporary then return false end
+	return (retry(function()
+		store:UpdateAsync("p_" .. player.UserId, function(old)
+			if old and old.lock and old.lock.job ~= jobId then return nil end
+			p.lock = { job = jobId, t = os.time() }
+			return p
+		end)
+	end))
+end
+
 function Profile.release(player: Player)
 	local p = Profile.loaded[player.UserId]
 	Profile.loaded[player.UserId] = nil
@@ -1548,7 +1570,6 @@ return Profile
 ]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">RejoinService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- SKELETON: non-host rejoin within Config.REJOIN.seconds. Holds the leaver's slot (towers stay, hero despawns).
 -- TODO(deep): restore hero loadout/cooldowns, reclaim tower ownership, host-leaves => match ends rule, telemetry.
-local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Telemetry = require(script.Parent.Telemetry)
@@ -1923,7 +1944,46 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000021"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000020"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">TreasuryService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Royal Treasury: server-authoritative daily claim. Client time is never used. Kingdom place only (enforced by caller).
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Profile = require(script.Parent.ProfileService)
+
+local Treasury = {}
+
+local function utcDay(): number return os.time() // 86400 end
+
+--- Next reward index (1..7) and whether today's claim is still available.
+function Treasury.status(player: Player)
+	local p = Profile.loaded[player.UserId]
+	if not p then return nil end
+	return { nextIndex = p.treasury.claims % #Config.TREASURY + 1, canClaim = p.treasury.lastDay ~= utcDay() }
+end
+
+function Treasury.claim(player: Player): (boolean, string?)
+	local p = Profile.loaded[player.UserId]
+	if not p then return false, "Profile not loaded" end
+	if p.temporary then return false, "Saving unavailable" end -- never grant what cannot be saved
+	local day = utcDay()
+	if p.treasury.lastDay == day then return false, "Already claimed today" end
+	local idx = p.treasury.claims % #Config.TREASURY + 1
+	for r, n in Config.TREASURY[idx] do p.resources[r] = (p.resources[r] or 0) + n end
+	p.treasury.claims += 1
+	p.treasury.lastDay = day
+	table.insert(p.treasury.history, { day = day, index = idx })
+	if #p.treasury.history > 30 then table.remove(p.treasury.history, 1) end
+	if not Profile.save(player) then -- roll back so a failed save cannot duplicate or lose a claim
+		for r, n in Config.TREASURY[idx] do p.resources[r] -= n end
+		p.treasury.claims -= 1
+		p.treasury.lastDay = day - 1
+		table.remove(p.treasury.history)
+		return false, "Could not save, try again"
+	end
+	return true, nil
+end
+return Treasury
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000022"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000021"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000020"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -2040,7 +2100,7 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
 -- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
 local Players = game:GetService("Players")
@@ -2117,7 +2177,7 @@ function HeroControls.start(send)
 	end
 end
 return HeroControls
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001E"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -2314,7 +2374,7 @@ function Hud:setState(st)
 	if r then self.toastL.Visible = false end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001F"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")
