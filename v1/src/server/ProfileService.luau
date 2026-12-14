@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 
 local LOCK_SECONDS = 120 -- a lock older than this is treated as a dead server
 local SCHEMA = 1
@@ -12,7 +13,9 @@ local store = DataStoreService:GetDataStore("V1Profiles")
 local jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false)
 
 local function default()
-	return { schema = SCHEMA, coins = 0, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
+	local res = {}
+	for _, r in Config.RESOURCES do res[r] = 0 end
+	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
 end
 
 local function retry(fn)
@@ -45,10 +48,12 @@ function Profile.load(player: Player)
 end
 
 --- Idempotent reward: the same matchId can never pay twice, even across servers or retries.
-function Profile.grant(userId: number, matchId: string, coins: number, won: boolean)
+function Profile.grant(userId: number, matchId: string, scale: number, won: boolean)
 	local p = Profile.loaded[userId]
 	if not p or table.find(p.recentMatchIds, matchId) then return false end
-	p.coins += coins
+	for r, base in Config.BRU do -- server-computed bundle; scale = difficulty x result fraction
+		p.resources[r] = (p.resources[r] or 0) + math.floor(base * scale + 0.5)
+	end
 	p.matches += 1
 	if won then p.wins += 1 end
 	table.insert(p.recentMatchIds, matchId)

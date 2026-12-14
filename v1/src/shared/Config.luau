@@ -130,8 +130,13 @@ C.BOSS = {
 
 -- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
--- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
-C.REWARD = { perWaveCleared = 20, winBonus = 100 }
+-- Rewards are server-granted after a valid result only; never sold, never Robux-linked.
+-- Kingdom resources (handout §2-3). One Battle Reward Unit (BRU) = one completed Normal battle. Provisional, configurable.
+C.RESOURCES = { "wood", "stone", "iron", "gold", "food" }
+C.BRU = { wood = 100, stone = 50, iron = 15, gold = 75, food = 20 }
+C.DIFFICULTY = { Normal = 1.00, Hard = 1.30, Nightmare = 1.65 }
+C.MATCH_DIFFICULTY = "Normal"
+C.PARTIAL_REWARD = 0.25 -- fraction of a BRU for a valid lost match (provisional; abandoned = 0)
 -- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
 C.PLACES = { kingdom = 0, battle = 0, enabled = false }
 C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)

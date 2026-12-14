@@ -83,10 +83,11 @@ local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	if phase ~= "Victory" then Telemetry.waveEnd(s.cash, M.cores - Core.lost) end -- Victory already logged its wave end
 	Telemetry.endMatch(phase, s.reason)
+	s.clearEnemies = true -- cleared next tick (end_ can run inside the enemy tick loop)
 	local won = phase == "Victory"
 	if reason == "Host left" then return end -- abandoned matches pay nothing
-	local coins = Config.REWARD.perWaveCleared * math.max(0, s.wave - (if won then 0 else 1)) + (if won then Config.REWARD.winBonus else 0)
-	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, coins, won) end -- idempotent by matchId
+	local scale = Config.DIFFICULTY[Config.MATCH_DIFFICULTY] * (if won then 1 else Config.PARTIAL_REWARD)
+	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, scale, won) end -- idempotent by matchId
 end
 
 local function onKill(e, uid, source)
@@ -188,6 +189,7 @@ end
 
 function Match.tick(dt)
 	local now = os.clock()
+	if s.clearEnemies then s.clearEnemies = false; EnemyService.clear() end
 	if s.phase == "Preparation" then
 		if now >= s.phaseEnd then startWave() end
 	elseif s.phase == "Draft" then

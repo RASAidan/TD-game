@@ -130,8 +130,13 @@ C.BOSS = {
 
 -- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
--- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
-C.REWARD = { perWaveCleared = 20, winBonus = 100 }
+-- Rewards are server-granted after a valid result only; never sold, never Robux-linked.
+-- Kingdom resources (handout §2-3). One Battle Reward Unit (BRU) = one completed Normal battle. Provisional, configurable.
+C.RESOURCES = { "wood", "stone", "iron", "gold", "food" }
+C.BRU = { wood = 100, stone = 50, iron = 15, gold = 75, food = 20 }
+C.DIFFICULTY = { Normal = 1.00, Hard = 1.30, Nightmare = 1.65 }
+C.MATCH_DIFFICULTY = "Normal"
+C.PARTIAL_REWARD = 0.25 -- fraction of a BRU for a valid lost match (provisional; abandoned = 0)
 -- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
 C.PLACES = { kingdom = 0, battle = 0, enabled = false }
 C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
@@ -1147,10 +1152,11 @@ local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	if phase ~= "Victory" then Telemetry.waveEnd(s.cash, M.cores - Core.lost) end -- Victory already logged its wave end
 	Telemetry.endMatch(phase, s.reason)
+	s.clearEnemies = true -- cleared next tick (end_ can run inside the enemy tick loop)
 	local won = phase == "Victory"
 	if reason == "Host left" then return end -- abandoned matches pay nothing
-	local coins = Config.REWARD.perWaveCleared * math.max(0, s.wave - (if won then 0 else 1)) + (if won then Config.REWARD.winBonus else 0)
-	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, coins, won) end -- idempotent by matchId
+	local scale = Config.DIFFICULTY[Config.MATCH_DIFFICULTY] * (if won then 1 else Config.PARTIAL_REWARD)
+	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, scale, won) end -- idempotent by matchId
 end
 
 local function onKill(e, uid, source)
@@ -1252,6 +1258,7 @@ end
 
 function Match.tick(dt)
 	local now = os.clock()
+	if s.clearEnemies then s.clearEnemies = false; EnemyService.clear() end
 	if s.phase == "Preparation" then
 		if now >= s.phaseEnd then startWave() end
 	elseif s.phase == "Draft" then
@@ -1454,6 +1461,7 @@ return NPC
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 
 local LOCK_SECONDS = 120 -- a lock older than this is treated as a dead server
 local SCHEMA = 1
@@ -1462,7 +1470,9 @@ local store = DataStoreService:GetDataStore("V1Profiles")
 local jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false)
 
 local function default()
-	return { schema = SCHEMA, coins = 0, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
+	local res = {}
+	for _, r in Config.RESOURCES do res[r] = 0 end
+	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
 end
 
 local function retry(fn)
@@ -1495,10 +1505,12 @@ function Profile.load(player: Player)
 end
 
 --- Idempotent reward: the same matchId can never pay twice, even across servers or retries.
-function Profile.grant(userId: number, matchId: string, coins: number, won: boolean)
+function Profile.grant(userId: number, matchId: string, scale: number, won: boolean)
 	local p = Profile.loaded[userId]
 	if not p or table.find(p.recentMatchIds, matchId) then return false end
-	p.coins += coins
+	for r, base in Config.BRU do -- server-computed bundle; scale = difficulty x result fraction
+		p.resources[r] = (p.resources[r] or 0) + math.floor(base * scale + 0.5)
+	end
 	p.matches += 1
 	if won then p.wins += 1 end
 	table.insert(p.recentMatchIds, matchId)
