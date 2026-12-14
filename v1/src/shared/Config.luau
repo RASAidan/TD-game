@@ -132,6 +132,9 @@ C.BOSS = {
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
 -- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
 C.REWARD = { perWaveCleared = 20, winBonus = 100 }
+-- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
+C.PLACES = { kingdom = 0, battle = 0, enabled = false }
+C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level

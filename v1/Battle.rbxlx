@@ -132,6 +132,9 @@ C.BOSS = {
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
 -- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
 C.REWARD = { perWaveCleared = 20, winBonus = 100 }
+-- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
+C.PLACES = { kingdom = 0, battle = 0, enabled = false }
+C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
@@ -218,7 +221,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000018"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000017"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000001A"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000019"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -620,7 +623,52 @@ function EnemyService.count(): number
 	return n
 end
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">HeroService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">HandoffService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- SKELETON: Kingdom -> Battle handoff via reserved server + match ticket, and Battle -> Kingdom return.
+-- Disabled until Config.PLACES ids are set. Real flow is marked TODO(deep).
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+
+local Handoff = {}
+
+-- Ticket = everything the Battle server needs; never trusts client-supplied values.
+-- { matchId, hostUserId, partyUserIds, createdAt, version }
+function Handoff.makeTicket(host: Player, party: { Player })
+	local ids = {}
+	for _, p in party do table.insert(ids, p.UserId) end
+	return { matchId = game:GetService("HttpService"):GenerateGUID(false), hostUserId = host.UserId,
+		partyUserIds = ids, createdAt = os.time(), version = 1 }
+end
+
+--- Kingdom side. TODO(deep): party validation, loadout snapshot from Profile, failure/retry UI, teleport-fail refund of nothing (no cost).
+function Handoff.sendToBattle(host: Player, party: { Player }): boolean
+	if not Config.PLACES.enabled or Config.PLACES.battle == 0 then return false end
+	local ticket = Handoff.makeTicket(host, party)
+	local code = TeleportService:ReserveServer(Config.PLACES.battle)
+	local opts = Instance.new("TeleportOptions")
+	opts.ReservedServerAccessCode = code
+	opts:SetTeleportData(ticket)
+	local ok = pcall(function() TeleportService:TeleportAsync(Config.PLACES.battle, party, opts) end)
+	return ok
+end
+
+--- Battle side: read and validate the ticket on join. TODO(deep): reject unknown players, expired tickets, version mismatch.
+function Handoff.readTicket(player: Player)
+	local data = player:GetJoinData() and player:GetJoinData().TeleportData
+	if type(data) ~= "table" or data.version ~= 1 then return nil end
+	return data
+end
+
+--- Battle -> Kingdom after results. TODO(deep): per-player return, rewards already granted idempotently by matchId.
+function Handoff.returnToKingdom(players: { Player })
+	if not Config.PLACES.enabled or Config.PLACES.kingdom == 0 then return end
+	pcall(function() TeleportService:TeleportAsync(Config.PLACES.kingdom, players) end)
+end
+
+return Handoff
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">HeroService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero: Mobile / Wall modes, basic attack, Shield Bash, War Cry, War Horse (separate HP). Server decides every outcome.
 -- Character movement is client-owned (Roblox default); we validate speed and range, never damage claims.
 local Players = game:GetService("Players")
@@ -964,7 +1012,7 @@ function Hero.init(r)
 	EnemyService.contact = Hero.contact
 end
 return Hero
-]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000F"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000010"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Config = require(RS.V1.Config)
@@ -1006,7 +1054,7 @@ Scheduler.add("boss", Config.SCHED.towerHz, Boss.tick)
 Scheduler.add("npc", Config.SCHED.towerHz, NPC.tick)
 Scheduler.add("hud", Config.SCHED.hudHz, Match.broadcast)
 Scheduler.start()
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match state machine + pooled cash + core ledger. Server owns everything; clients only send requests.
 -- Lobby -> Preparation -> WaveActive -> (WaveComplete) -> [Draft: milestone 5] -> Preparation ... -> Victory | Defeat
 local Players = game:GetService("Players")
@@ -1273,7 +1321,7 @@ function Match.request(p, d)
 	end
 end
 return Match
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Draft effects for the current match. Reset at match start; every consumer reads through here (config-driven).
 local ADDITIVE = { sell = true, carrierSeconds = true, coreImmune = true, recoverCash = true, frostMark = true }
 local Mods = {}
@@ -1302,7 +1350,7 @@ function Mods.apply(mods)
 	end
 end
 return Mods
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">NPCService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">NPCService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Field Standard-Bearer: one per player. Lightweight state machine (no Humanoid, no pathfinding, no per-NPC script).
 -- Rally Standard: +8% tower attack speed for 5 s every 18 s, one tower per effect, never stacks on the same tower.
 local Players = game:GetService("Players")
@@ -1375,7 +1423,7 @@ function NPC.init(r)
 	end)
 end
 return NPC
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">ProfileService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">ProfileService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Player profile (§ persistence): one DataStore key per player, session-locked via UpdateAsync, idempotent rewards
 -- keyed by matchId, retry with backoff. Studio without API access: falls back to an in-memory profile (never errors).
 local Players = game:GetService("Players")
@@ -1460,7 +1508,39 @@ function Profile.init()
 	end)
 end
 return Profile
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">RejoinService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- SKELETON: non-host rejoin within Config.REJOIN.seconds. Holds the leaver's slot (towers stay, hero despawns).
+-- TODO(deep): restore hero loadout/cooldowns, reclaim tower ownership, host-leaves => match ends rule, telemetry.
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Telemetry = require(script.Parent.Telemetry)
+
+local Rejoin = { slots = {} } -- [userId] = { leftAt, expires }
+
+function Rejoin.onLeave(player: Player, isHost: boolean)
+	if isHost then return false end -- host leaving is handled by MatchService (ends match)
+	Rejoin.slots[player.UserId] = { leftAt = os.clock(), expires = os.clock() + Config.REJOIN.seconds }
+	Telemetry.event("playerLeft", { uid = player.UserId })
+	return true
+end
+
+function Rejoin.canRejoin(userId: number): boolean
+	local s = Rejoin.slots[userId]
+	return s ~= nil and os.clock() < s.expires
+end
+
+function Rejoin.onJoin(player: Player): boolean
+	local ok = Rejoin.canRejoin(player.UserId)
+	if ok then
+		Rejoin.slots[player.UserId] = nil
+		Telemetry.event("playerRejoined", { uid = player.UserId })
+	end
+	return ok
+end
+
+return Rejoin
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
 local RunService = game:GetService("RunService")
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
@@ -1486,7 +1566,7 @@ function Scheduler.start()
 	end)
 end
 return Scheduler
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Backend tracker: server-side only, no client trust. Collects per-match balance + performance data so
 -- tuning decisions come from measurements (§15.3, §25.3), not feel. Summary is printed as one JSON line
 -- ("[V1Telemetry] {...}") and saved once per match to DataStore "V1MatchSummaries" (idempotent by matchId).
@@ -1611,7 +1691,7 @@ end
 function Telemetry.current() return summary("InProgress", "") end
 
 return Telemetry
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -1806,7 +1886,7 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000021"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000020"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -1923,7 +2003,7 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
 -- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
 local Players = game:GetService("Players")
@@ -2000,7 +2080,7 @@ function HeroControls.start(send)
 	end
 end
 return HeroControls
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -2197,7 +2277,7 @@ function Hud:setState(st)
 	if r then self.toastL.Visible = false end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001C"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")
