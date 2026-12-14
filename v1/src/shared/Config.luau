@@ -31,10 +31,10 @@ C.TOWER_SPACING = 7
 C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 5, 15), size = V(20, 10, 4) } }
 
 C.ENEMIES = {
-	Grunt  = { hp = 100,  speed = 10, armour = 0, bounty = 8,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
-	Runner = { hp = 55,   speed = 17, armour = 0, bounty = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
-	Brute  = { hp = 420,  speed = 7,  armour = 4, bounty = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
-	SiegeWarden = { hp = 4000, speed = 6, armour = 6, bounty = 250, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
+	Grunt  = { hp = 100,  speed = 10, armour = 0, bounty = 8, dps = 10,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
+	Runner = { hp = 55,   speed = 17, armour = 0, bounty = 6, dps = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
+	Brute  = { hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	SiegeWarden = { hp = 4000, speed = 6, armour = 6, bounty = 250, dps = 60, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
 }
 
 -- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
@@ -75,6 +75,24 @@ C.TOWERS = {
 		markBonus = 0.2, markSeconds = 4, targeting = "First",
 		visual = { size = V(4, 7, 4), color = Color3.fromRGB(170, 190, 255) }, beam = Color3.fromRGB(190, 200, 255) },
 }
+C.BUFF_CAP = 1.25 -- max combined attack-speed multiplier on one tower
+
+-- Hero / mount / NPC (provisional; owner has not specified values, §6.7 says tune in implementation)
+C.HERO = {
+	maxHpMobile = 300, maxHpWall = 600, respawnSeconds = 12, contactRange = 4.5,
+	attack = { cd = 0.7, damage = 14, range = 9, cone = 0.2 },
+	bash = { cd = 8, damage = 10, range = 8, stun = 0.8, stunImmune = 2 },
+	cry = { cd = 20, radius = 25, seconds = 6, attackSpeed = 0.10 },
+	mode = { cd = 2, windup = 0.8, wallTeamCd = 30, maxWalls = 2, endClearance = 12 },
+	mobileBlockSeconds = 1.5, mobileBlockCd = 4,
+	maxSpeed = 70, -- studs/s; faster => flagged as suspect and actions refused 2s
+}
+C.MOUNT = {
+	horse = { name = "War Horse", hp = 300, speedMult = 1.35, recoverSeconds = 25,
+		charge = { cd = 10, damage = 40, length = 16, halfWidth = 4, slowPct = 0.5, slowSeconds = 1.5, dash = 70 } },
+}
+C.NPC = { rally = { interval = 18, seconds = 5, attackSpeed = 0.08, radius = 24 } }
+
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
 
 return C

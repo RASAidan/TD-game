@@ -5,7 +5,7 @@ local Config = require(RS.V1.Config)
 local Route = require(RS.V1.Route)
 local Telemetry = require(script.Parent.Telemetry)
 
-local EnemyService = { active = {}, onKill = nil, onLeak = nil }
+local EnemyService = { active = {}, onKill = nil, onLeak = nil, contact = nil }
 local pools, nextId, folder = {}, 0, nil
 
 function EnemyService.init(enemiesFolder) folder = enemiesFolder end
@@ -40,7 +40,8 @@ function EnemyService.spawn(typeName: string, hpMult: number)
 	part.Parent = folder
 	local hp = def.hp * hpMult
 	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
-		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
+		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false,
+		stunUntil = 0, stunImmuneUntil = 0, blockedUntil = 0, bodyBlockReadyAt = 0 }
 	table.insert(EnemyService.active, e)
 	Telemetry.enemyCount(#EnemyService.active)
 	return e
@@ -62,8 +63,11 @@ function EnemyService.tick(dt: number)
 		if e.dead then
 			remove(i)
 		else
+			-- stun and hero contact (wall / body-block) stop movement; contact also deals enemy damage to heroes
+			local blocked = now < e.stunUntil
+			if EnemyService.contact and EnemyService.contact(e, dt, now) then blocked = true end
 			local slow = if now < e.slowUntil then e.slowPct else 0
-			e.dist += e.def.speed * (1 - slow) * dt
+			if not blocked then e.dist += e.def.speed * (1 - slow) * dt end
 			if e.dist >= Route.length then
 				e.dead = true
 				if EnemyService.onLeak then EnemyService.onLeak(e) end
@@ -84,6 +88,9 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
 	Telemetry.damage(source, amount)
+	if ownerUserId and source then
+		Telemetry.contrib(ownerUserId, if source == "hero" or source == "mount" then source .. "Damage" else "towerDamage", amount)
+	end
 	if e.hp <= 0 then
 		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
 		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId, source) end
@@ -95,6 +102,15 @@ function EnemyService.applySlow(e, pct: number, seconds: number)
 	if e.def.boss then pct *= (Config.TOWERS.frost_deep.bossSlowMult) end -- consistent control resistance
 	if pct >= e.slowPct or os.clock() >= e.slowUntil then e.slowPct = pct end
 	e.slowUntil = math.max(e.slowUntil, os.clock() + seconds)
+end
+
+--- Stun with consistent limits: bosses resist, and a stunned enemy is immune afterwards (no stun loops).
+function EnemyService.stun(e, seconds: number): boolean
+	local now = os.clock()
+	if e.def.boss or now < e.stunImmuneUntil then return false end
+	e.stunUntil = now + seconds
+	e.stunImmuneUntil = e.stunUntil + Config.HERO.bash.stunImmune
+	return true
 end
 
 function EnemyService.applyMark(e, bonus: number, seconds: number)

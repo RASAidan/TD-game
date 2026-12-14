@@ -7,6 +7,8 @@ local Config = require(RS.V1.Config)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
+local Hero = require(script.Parent.HeroService)
+local NPC = require(script.Parent.NPCService)
 
 local M = Config.MATCH
 local Match = {}
@@ -88,6 +90,8 @@ end
 local function reset()
 	EnemyService.clear()
 	TowerService.clear()
+	Hero.reset()
+	NPC.reset()
 	newState()
 end
 
@@ -159,6 +163,8 @@ function Match.request(p, d)
 			s.wave = 1
 			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
 			Telemetry.beginMatch()
+			Hero.reset()
+			NPC.deploy()
 			enterPrep()
 		end
 	elseif t == "nextWave" then
@@ -179,6 +185,8 @@ function Match.request(p, d)
 		end
 	elseif t == "target" and building and type(d.id) == "number" and type(d.mode) == "string" then
 		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
+	elseif building and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
+		Hero.request(p, d)
 	elseif t == "restart" then
 		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
 	end

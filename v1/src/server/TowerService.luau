@@ -155,7 +155,10 @@ local function fire(t, target, now)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
 		EnemyService.damage(target, dmg, uid, t.defId)
 	end
-	t.nextShot = now + def.cooldown
+	local mult = 1
+	if now < (t.rallyUntil or 0) then mult += Config.NPC.rally.attackSpeed end
+	if now < (t.cryUntil or 0) then mult += Config.HERO.cry.attackSpeed end
+	t.nextShot = now + def.cooldown / math.min(mult, Config.BUFF_CAP)
 	-- presentation only: clients draw the beam
 	TowerService.fx:FireAllClients("shot", origin(t), target.pos + Vector3.new(0, target.def.size.Y / 2, 0), def.beam, def.splashRadius or 0)
 end

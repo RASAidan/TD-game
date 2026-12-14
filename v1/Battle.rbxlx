@@ -31,10 +31,10 @@ C.TOWER_SPACING = 7
 C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 5, 15), size = V(20, 10, 4) } }
 
 C.ENEMIES = {
-	Grunt  = { hp = 100,  speed = 10, armour = 0, bounty = 8,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
-	Runner = { hp = 55,   speed = 17, armour = 0, bounty = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
-	Brute  = { hp = 420,  speed = 7,  armour = 4, bounty = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
-	SiegeWarden = { hp = 4000, speed = 6, armour = 6, bounty = 250, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
+	Grunt  = { hp = 100,  speed = 10, armour = 0, bounty = 8, dps = 10,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
+	Runner = { hp = 55,   speed = 17, armour = 0, bounty = 6, dps = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
+	Brute  = { hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	SiegeWarden = { hp = 4000, speed = 6, armour = 6, bounty = 250, dps = 60, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
 }
 
 -- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
@@ -75,6 +75,24 @@ C.TOWERS = {
 		markBonus = 0.2, markSeconds = 4, targeting = "First",
 		visual = { size = V(4, 7, 4), color = Color3.fromRGB(170, 190, 255) }, beam = Color3.fromRGB(190, 200, 255) },
 }
+C.BUFF_CAP = 1.25 -- max combined attack-speed multiplier on one tower
+
+-- Hero / mount / NPC (provisional; owner has not specified values, §6.7 says tune in implementation)
+C.HERO = {
+	maxHpMobile = 300, maxHpWall = 600, respawnSeconds = 12, contactRange = 4.5,
+	attack = { cd = 0.7, damage = 14, range = 9, cone = 0.2 },
+	bash = { cd = 8, damage = 10, range = 8, stun = 0.8, stunImmune = 2 },
+	cry = { cd = 20, radius = 25, seconds = 6, attackSpeed = 0.10 },
+	mode = { cd = 2, windup = 0.8, wallTeamCd = 30, maxWalls = 2, endClearance = 12 },
+	mobileBlockSeconds = 1.5, mobileBlockCd = 4,
+	maxSpeed = 70, -- studs/s; faster => flagged as suspect and actions refused 2s
+}
+C.MOUNT = {
+	horse = { name = "War Horse", hp = 300, speedMult = 1.35, recoverSeconds = 25,
+		charge = { cd = 10, damage = 40, length = 16, halfWidth = 4, slowPct = 0.5, slowSeconds = 1.5, dash = 70 } },
+}
+C.NPC = { rally = { interval = 18, seconds = 5, attackSpeed = 0.08, radius = 24 } }
+
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
 
 return C
@@ -159,7 +177,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000011"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000010"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000013"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -203,7 +221,7 @@ local Config = require(RS.V1.Config)
 local Route = require(RS.V1.Route)
 local Telemetry = require(script.Parent.Telemetry)
 
-local EnemyService = { active = {}, onKill = nil, onLeak = nil }
+local EnemyService = { active = {}, onKill = nil, onLeak = nil, contact = nil }
 local pools, nextId, folder = {}, 0, nil
 
 function EnemyService.init(enemiesFolder) folder = enemiesFolder end
@@ -238,7 +256,8 @@ function EnemyService.spawn(typeName: string, hpMult: number)
 	part.Parent = folder
 	local hp = def.hp * hpMult
 	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
-		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
+		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false,
+		stunUntil = 0, stunImmuneUntil = 0, blockedUntil = 0, bodyBlockReadyAt = 0 }
 	table.insert(EnemyService.active, e)
 	Telemetry.enemyCount(#EnemyService.active)
 	return e
@@ -260,8 +279,11 @@ function EnemyService.tick(dt: number)
 		if e.dead then
 			remove(i)
 		else
+			-- stun and hero contact (wall / body-block) stop movement; contact also deals enemy damage to heroes
+			local blocked = now < e.stunUntil
+			if EnemyService.contact and EnemyService.contact(e, dt, now) then blocked = true end
 			local slow = if now < e.slowUntil then e.slowPct else 0
-			e.dist += e.def.speed * (1 - slow) * dt
+			if not blocked then e.dist += e.def.speed * (1 - slow) * dt end
 			if e.dist >= Route.length then
 				e.dead = true
 				if EnemyService.onLeak then EnemyService.onLeak(e) end
@@ -282,6 +304,9 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
 	Telemetry.damage(source, amount)
+	if ownerUserId and source then
+		Telemetry.contrib(ownerUserId, if source == "hero" or source == "mount" then source .. "Damage" else "towerDamage", amount)
+	end
 	if e.hp <= 0 then
 		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
 		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId, source) end
@@ -293,6 +318,15 @@ function EnemyService.applySlow(e, pct: number, seconds: number)
 	if e.def.boss then pct *= (Config.TOWERS.frost_deep.bossSlowMult) end -- consistent control resistance
 	if pct >= e.slowPct or os.clock() >= e.slowUntil then e.slowPct = pct end
 	e.slowUntil = math.max(e.slowUntil, os.clock() + seconds)
+end
+
+--- Stun with consistent limits: bosses resist, and a stunned enemy is immune afterwards (no stun loops).
+function EnemyService.stun(e, seconds: number): boolean
+	local now = os.clock()
+	if e.def.boss or now < e.stunImmuneUntil then return false end
+	e.stunUntil = now + seconds
+	e.stunImmuneUntil = e.stunUntil + Config.HERO.bash.stunImmune
+	return true
 end
 
 function EnemyService.applyMark(e, bonus: number, seconds: number)
@@ -309,7 +343,340 @@ function EnemyService.count(): number
 	return n
 end
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">HeroService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Hero: Mobile / Wall modes, basic attack, Shield Bash, War Cry, War Horse (separate HP). Server decides every outcome.
+-- Character movement is client-owned (Roblox default); we validate speed and range, never damage claims.
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Route = require(RS.V1.Route)
+local EnemyService = require(script.Parent.EnemyService)
+local TowerService = require(script.Parent.TowerService)
+local Telemetry = require(script.Parent.Telemetry)
+
+local H, MT = Config.HERO, Config.MOUNT.horse
+local Hero = { heroes = {}, wallCdEnd = 0 }
+local remotes
+
+local function serverNow() return workspace:GetServerTimeNow() end
+
+local function newHero(p)
+	return { player = p, mode = "Mobile", hp = H.maxHpMobile, maxHp = H.maxHpMobile, defeatedUntil = 0,
+		mounted = false, mountHp = MT.hp, mountReadyAt = 0, barrier = nil, horse = nil, switchTo = nil, switchAt = 0,
+		cd = { attack = 0, bash = 0, cry = 0, mode = 0, charge = 0 }, lastPos = nil, lastT = 0, suspectUntil = 0 }
+end
+
+local function root(p)
+	local c = p.Character
+	return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function setMove(p, walk: number, jump: number)
+	local _, hum = root(p)
+	if hum then hum.WalkSpeed, hum.JumpHeight = walk, jump end
+end
+
+local function baseWalk(h) return 16 * (if h.mounted then MT.speedMult else 1) end
+
+local function dismount(h)
+	if not h.mounted then return end
+	h.mounted = false
+	if h.horse then h.horse:Destroy(); h.horse = nil end
+	setMove(h.player, baseWalk(h), 7.2)
+end
+
+local function leaveWall(h)
+	if h.barrier then h.barrier:Destroy(); h.barrier = nil end
+	h.maxHp = H.maxHpMobile
+	h.hp = math.min(h.hp, h.maxHp)
+	setMove(h.player, baseWalk(h), 7.2)
+end
+
+local function countWalls()
+	local n = 0
+	for _, h in Hero.heroes do if h.mode == "Wall" or (h.mode == "Switching" and h.switchTo == "Wall") then n += 1 end end
+	return n
+end
+
+local function defeat(h)
+	h.defeatedUntil = os.clock() + H.respawnSeconds
+	dismount(h)
+	if h.mode == "Wall" or h.mode == "Switching" then leaveWall(h) end
+	h.mode, h.switchTo = "Mobile", nil
+	setMove(h.player, 0, 0)
+	h.player:SetAttribute("Defeated", true)
+	Telemetry.event("heroDefeated", { uid = h.player.UserId })
+	Telemetry.contrib(h.player.UserId, "defeats", 1)
+end
+
+local function damageHero(h, amount: number)
+	if h.mounted then
+		h.mountHp -= amount
+		if h.mountHp <= 0 then
+			h.mountHp = 0
+			dismount(h)
+			h.mountReadyAt = os.clock() + MT.recoverSeconds
+			Telemetry.event("mountDefeated", { uid = h.player.UserId })
+		end
+	else
+		h.hp -= amount
+		if h.hp <= 0 then h.hp = 0; defeat(h) end
+	end
+end
+
+local function flat(v: Vector3) return Vector3.new(v.X, 0, v.Z) end
+
+--- Called by EnemyService per enemy per tick. Returns true if this enemy is held in place.
+function Hero.contact(e, dt: number, now: number): boolean
+	if now < e.blockedUntil then
+		-- keep damaging whoever is holding it
+	end
+	local held = false
+	for _, h in Hero.heroes do
+		if h.defeatedUntil <= now and (h.mode == "Wall" or h.mode == "Mobile") then
+			local r = root(h.player)
+			if r and (flat(r.Position) - flat(e.pos)).Magnitude <= H.contactRange then
+				if h.mode == "Wall" then
+					held = true
+				elseif not e.def.boss and now >= e.bodyBlockReadyAt then
+					e.blockedUntil = now + H.mobileBlockSeconds -- brief body-block, then it slips past
+					e.bodyBlockReadyAt = e.blockedUntil + H.mobileBlockCd
+				end
+				if held or now < e.blockedUntil then
+					damageHero(h, e.def.dps * dt)
+					if h.mode == "Wall" then Telemetry.contrib(h.player.UserId, "wallSeconds", dt) end
+				end
+			end
+		end
+	end
+	return held or now < e.blockedUntil
+end
+
+local function nearestInFront(r: BasePart, range: number, cone: number)
+	local look, best, bestD = flat(r.CFrame.LookVector).Unit, nil, math.huge
+	for _, e in EnemyService.active do
+		if not e.dead then
+			local rel = flat(e.pos) - flat(r.Position)
+			local d = rel.Magnitude
+			if d <= range and (d < 0.5 or rel.Unit:Dot(look) >= cone) and d < bestD then best, bestD = e, d end
+		end
+	end
+	return best
+end
+
+local actions = {}
+
+function actions.attack(h, r, now)
+	if now < h.cd.attack or h.mode ~= "Mobile" then return end
+	local t = nearestInFront(r, H.attack.range, H.attack.cone)
+	h.cd.attack = now + H.attack.cd
+	if t then
+		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero")
+		remotes.Fx:FireAllClients("shot", r.Position + Vector3.new(0, 1, 0), t.pos + Vector3.new(0, 2, 0), Color3.new(1, 1, 1), 0)
+	end
+end
+
+function actions.bash(h, r, now)
+	if now < h.cd.bash or h.mode == "Switching" then return end
+	h.cd.bash = now + H.bash.cd
+	local look = flat(r.CFrame.LookVector).Unit
+	local n = 0
+	for _, e in EnemyService.active do
+		if not e.dead then
+			local rel = flat(e.pos) - flat(r.Position)
+			if rel.Magnitude <= H.bash.range and (rel.Magnitude < 0.5 or rel.Unit:Dot(look) >= 0.3) then
+				EnemyService.damage(e, H.bash.damage, h.player.UserId, "hero")
+				if EnemyService.stun(e, H.bash.stun) then n += 1 end
+			end
+		end
+	end
+	if n > 0 then Telemetry.contrib(h.player.UserId, "stuns", n) end
+	remotes.Fx:FireAllClients("shot", r.Position, r.Position + look * 6, Color3.fromRGB(255, 200, 80), H.bash.range * 0.5)
+end
+
+function actions.cry(h, r, now)
+	if now < h.cd.cry or h.mode == "Switching" then return end
+	h.cd.cry = now + H.cry.cd
+	local n = 0
+	for _, t in TowerService.towers do
+		if (flat(t.pos) - flat(r.Position)).Magnitude <= H.cry.radius then t.cryUntil = now + H.cry.seconds; n += 1 end
+	end
+	Telemetry.contrib(h.player.UserId, "warCryTowers", n)
+	remotes.Fx:FireAllClients("shot", r.Position, r.Position + Vector3.new(0, 4, 0), Color3.fromRGB(255, 120, 80), H.cry.radius * 0.4)
+end
+
+function actions.mode(h, r, now)
+	if h.mode == "Switching" or now < h.cd.mode then return end
+	if h.mode == "Wall" then
+		h.mode, h.switchTo, h.switchAt = "Switching", "Mobile", now + H.mode.windup
+		h.cd.mode = now + H.mode.cd
+		return
+	end
+	-- to Wall: blocked while in contact with an enemy, at spawn/gate, over the wall limit or on team cooldown
+	for _, e in EnemyService.active do
+		if not e.dead and (flat(e.pos) - flat(r.Position)).Magnitude <= H.contactRange + 2 then
+			remotes.Fx:FireClient(h.player, "toast", "Can't switch while in contact with an enemy")
+			return
+		end
+	end
+	local p = flat(r.Position)
+	if (p - flat(Config.ROUTE[1])).Magnitude < H.mode.endClearance or (p - flat(Config.GATE)).Magnitude < H.mode.endClearance then
+		remotes.Fx:FireClient(h.player, "toast", "Too close to the spawn or gate")
+		return
+	end
+	if countWalls() >= H.mode.maxWalls then
+		remotes.Fx:FireClient(h.player, "toast", "Wall limit reached")
+		return
+	end
+	if serverNow() < Hero.wallCdEnd then
+		remotes.Fx:FireClient(h.player, "toast", "Wall on team cooldown")
+		return
+	end
+	dismount(h)
+	h.mode, h.switchTo, h.switchAt = "Switching", "Wall", now + H.mode.windup
+	h.cd.mode = now + H.mode.cd
+	setMove(h.player, 0, 0)
+end
+
+function actions.mount(h, r, now)
+	if h.mounted then dismount(h); return end
+	if h.mode ~= "Mobile" or now < h.mountReadyAt then
+		remotes.Fx:FireClient(h.player, "toast", if now < h.mountReadyAt then "Horse is recovering" else "Mobile mode only")
+		return
+	end
+	if h.mountHp <= 0 then h.mountHp = MT.hp end
+	h.mounted = true
+	local horse = Instance.new("Part")
+	horse.Name, horse.Size, horse.Color = "WarHorse", Vector3.new(2, 2.5, 5), Color3.fromRGB(110, 75, 45)
+	horse.CanCollide, horse.CanQuery, horse.Massless = false, false, true
+	horse.CFrame = r.CFrame * CFrame.new(0, -1.6, 0)
+	horse.Parent = r.Parent
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1, w.Parent = r, horse, horse
+	h.horse = horse
+	setMove(h.player, baseWalk(h), 7.2)
+end
+
+function actions.charge(h, r, now)
+	local C = MT.charge
+	if not h.mounted or now < h.cd.charge then return end
+	h.cd.charge = now + C.cd
+	local look = flat(r.CFrame.LookVector).Unit
+	local right = look:Cross(Vector3.yAxis)
+	local hits = 0
+	for _, e in EnemyService.active do -- one evaluation = one hit event per enemy (no double damage)
+		if not e.dead then
+			local rel = flat(e.pos) - flat(r.Position)
+			local along, lateral = rel:Dot(look), math.abs(rel:Dot(right))
+			if along >= -1 and along <= C.length and lateral <= C.halfWidth then
+				EnemyService.damage(e, C.damage, h.player.UserId, "mount")
+				EnemyService.applySlow(e, C.slowPct, C.slowSeconds)
+				hits += 1
+			end
+		end
+	end
+	Telemetry.contrib(h.player.UserId, "chargeHits", hits)
+	remotes.Fx:FireClient(h.player, "charge", look * C.dash)
+end
+
+function Hero.request(p, d)
+	local h = Hero.heroes[p.UserId]
+	local now = os.clock()
+	if not h or h.defeatedUntil > now or now < h.suspectUntil then return end
+	local act = actions[d.type]
+	local r = root(p)
+	if act and r then act(h, r, now) end
+end
+
+function Hero.tick(dt: number)
+	local now = os.clock()
+	for uid, h in Hero.heroes do
+		local p = h.player
+		local r = root(p)
+		if h.defeatedUntil > 0 and now >= h.defeatedUntil then
+			h.defeatedUntil = 0
+			h.hp = h.maxHp
+			p:SetAttribute("Defeated", false)
+			if r then p.Character:PivotTo(CFrame.new(Config.SPAWN_POINT)) end
+			setMove(p, 16, 7.2)
+		end
+		if h.mode == "Switching" and now >= h.switchAt then
+			local ratio = h.hp / h.maxHp
+			h.mode = h.switchTo
+			if h.mode == "Wall" and r then
+				h.maxHp, h.hp = H.maxHpWall, H.maxHpWall * ratio
+				Hero.wallCdEnd = serverNow() + H.mode.wallTeamCd -- shared team cooldown
+				local b = Instance.new("Part")
+				b.Name, b.Size, b.Color, b.Anchored, b.Material = "HeroWall", Vector3.new(7, 6, 1.5), Color3.fromRGB(150, 150, 170), true, Enum.Material.Metal
+				b.CFrame = r.CFrame * CFrame.new(0, 0, -3)
+				b.CanCollide = false
+				b.Parent = workspace
+				h.barrier = b
+				setMove(p, 0, 0)
+			else
+				leaveWall(h)
+			end
+		end
+		if r then
+			-- speed validation (client owns movement): flag teleports/speed hacks, refuse actions briefly
+			if h.lastPos and now > h.lastT then
+				local v = (r.Position - h.lastPos).Magnitude / (now - h.lastT)
+				if v > H.maxSpeed * (if h.mounted then MT.speedMult else 1) and h.defeatedUntil == 0 then
+					h.suspectUntil = now + 2
+					Telemetry.event("suspectMove", { uid = uid, v = math.round(v) })
+				end
+			end
+			h.lastPos, h.lastT = r.Position, now
+		end
+		-- replicate state to the owner's HUD
+		p:SetAttribute("Mode", h.mode)
+		p:SetAttribute("Mounted", h.mounted)
+		p:SetAttribute("Hp", math.round(h.hp))
+		p:SetAttribute("MaxHp", h.maxHp)
+		p:SetAttribute("MountHp", math.round(h.mountHp))
+		p:SetAttribute("MountMax", MT.hp)
+		local off = serverNow() - now -- convert os.clock deadlines to server time
+		p:SetAttribute("CdAttack", h.cd.attack + off)
+		p:SetAttribute("CdBash", h.cd.bash + off)
+		p:SetAttribute("CdCry", h.cd.cry + off)
+		p:SetAttribute("CdMode", math.max(h.cd.mode + off, Hero.wallCdEnd * (if h.mode == "Mobile" then 1 else 0)))
+		p:SetAttribute("CdCharge", h.cd.charge + off)
+		p:SetAttribute("CdMount", h.mountReadyAt + off)
+	end
+end
+
+function Hero.reset()
+	Hero.wallCdEnd = 0
+	for _, h in Hero.heroes do
+		if h.barrier then h.barrier:Destroy() end
+		if h.horse then h.horse:Destroy() end
+		local p = h.player
+		Hero.heroes[p.UserId] = newHero(p)
+		p:SetAttribute("Defeated", false)
+		setMove(p, 16, 7.2)
+	end
+end
+
+function Hero.init(r)
+	remotes = r
+	local function add(p)
+		Hero.heroes[p.UserId] = newHero(p)
+		p.CharacterAdded:Connect(function() local h = Hero.heroes[p.UserId]; if h then h.lastPos = nil end end)
+	end
+	Players.PlayerAdded:Connect(add)
+	for _, p in Players:GetPlayers() do add(p) end
+	Players.PlayerRemoving:Connect(function(p)
+		local h = Hero.heroes[p.UserId]
+		if h then
+			if h.barrier then h.barrier:Destroy() end
+			if h.horse then h.horse:Destroy() end
+			Hero.heroes[p.UserId] = nil
+		end
+	end)
+	EnemyService.contact = Hero.contact
+end
+return Hero
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000C"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Config = require(RS.V1.Config)
@@ -318,12 +685,16 @@ local Arena = require(script.Parent.Arena)
 local Scheduler = require(script.Parent.Scheduler)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
+local Hero = require(script.Parent.HeroService)
+local NPC = require(script.Parent.NPCService)
 local Match = require(script.Parent.MatchService)
 
 local remotes = Net.get()
 local world = Arena.build()
 EnemyService.init(world.Enemies)
 TowerService.init(world.Towers, remotes.Fx)
+Hero.init(remotes)
+NPC.init(remotes)
 Match.init(remotes)
 
 -- Per-player rate limit on every client request (§19: validate everything).
@@ -339,9 +710,11 @@ Players.PlayerRemoving:Connect(function(p) last[p] = nil end)
 Scheduler.add("enemies", Config.SCHED.enemyHz, EnemyService.tick)
 Scheduler.add("match", Config.SCHED.enemyHz, Match.tick)
 Scheduler.add("towers", Config.SCHED.towerHz, TowerService.tick)
+Scheduler.add("hero", Config.SCHED.towerHz, Hero.tick)
+Scheduler.add("npc", Config.SCHED.towerHz, NPC.tick)
 Scheduler.add("hud", Config.SCHED.hudHz, Match.broadcast)
 Scheduler.start()
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match state machine + pooled cash + core ledger. Server owns everything; clients only send requests.
 -- Lobby -> Preparation -> WaveActive -> (WaveComplete) -> [Draft: milestone 5] -> Preparation ... -> Victory | Defeat
 local Players = game:GetService("Players")
@@ -350,6 +723,8 @@ local Config = require(RS.V1.Config)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
+local Hero = require(script.Parent.HeroService)
+local NPC = require(script.Parent.NPCService)
 
 local M = Config.MATCH
 local Match = {}
@@ -431,6 +806,8 @@ end
 local function reset()
 	EnemyService.clear()
 	TowerService.clear()
+	Hero.reset()
+	NPC.reset()
 	newState()
 end
 
@@ -502,6 +879,8 @@ function Match.request(p, d)
 			s.wave = 1
 			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
 			Telemetry.beginMatch()
+			Hero.reset()
+			NPC.deploy()
 			enterPrep()
 		end
 	elseif t == "nextWave" then
@@ -522,12 +901,86 @@ function Match.request(p, d)
 		end
 	elseif t == "target" and building and type(d.id) == "number" and type(d.mode) == "string" then
 		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
+	elseif building and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
+		Hero.request(p, d)
 	elseif t == "restart" then
 		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
 	end
 end
 return Match
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">NPCService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Field Standard-Bearer: one per player. Lightweight state machine (no Humanoid, no pathfinding, no per-NPC script).
+-- Rally Standard: +8% tower attack speed for 5 s every 18 s, one tower per effect, never stacks on the same tower.
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local TowerService = require(script.Parent.TowerService)
+local Telemetry = require(script.Parent.Telemetry)
+
+local R = Config.NPC.rally
+local NPC = { list = {}, registry = {}, active = false } -- registry: tower id -> {npc=uid, start, expiry}
+local remotes
+
+local function spawnFor(p)
+	local part = Instance.new("Part")
+	part.Name, part.Size, part.Color, part.Anchored = "StandardBearer", Vector3.new(1.5, 5, 1.5), Color3.fromRGB(220, 60, 60), true
+	part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
+	local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	part.Position = if r then r.Position + Vector3.new(-3, 2, -3) else Config.SPAWN_POINT
+	part.Parent = workspace
+	NPC.list[p.UserId] = { player = p, part = part, nextAt = os.clock() + R.interval, state = "Deployed" }
+end
+
+--- Called when a match starts: Assigned -> Selected -> Deployed for every player.
+function NPC.deploy()
+	NPC.reset()
+	for _, p in Players:GetPlayers() do spawnFor(p) end
+	NPC.active = true
+end
+
+function NPC.reset()
+	for _, n in NPC.list do n.part:Destroy() end
+	table.clear(NPC.list)
+	table.clear(NPC.registry)
+	NPC.active = false
+end
+
+function NPC.tick(dt: number)
+	if not NPC.active then return end
+	local now = os.clock()
+	for uid, n in NPC.list do
+		local r = n.player.Character and n.player.Character:FindFirstChild("HumanoidRootPart")
+		if r then -- trail the hero loosely
+			n.part.Position = n.part.Position:Lerp(r.Position + Vector3.new(-3, 2.5, -3), math.min(1, dt * 4))
+		end
+		if now >= n.nextAt then
+			local best, bestD
+			for _, t in TowerService.towers do
+				local d = (Vector3.new(t.pos.X, 0, t.pos.Z) - Vector3.new(n.part.Position.X, 0, n.part.Position.Z)).Magnitude
+				local reg = NPC.registry[t.id]
+				local busy = reg and now < reg.expiry
+				if d <= R.radius and not busy and (not bestD or d < bestD) then best, bestD = t, d end
+			end
+			if best then -- else: wait, retry next tick, interval not consumed
+				best.rallyUntil = now + R.seconds
+				NPC.registry[best.id] = { npc = uid, start = now, expiry = best.rallyUntil }
+				n.nextAt = now + R.interval
+				Telemetry.contrib(uid, "rallyBuffs", 1)
+				remotes.Fx:FireAllClients("shot", n.part.Position, best.model.Head.Position, Color3.fromRGB(255, 90, 90), 3)
+			end
+		end
+	end
+end
+
+function NPC.init(r)
+	remotes = r
+	Players.PlayerRemoving:Connect(function(p)
+		local n = NPC.list[p.UserId]
+		if n then n.part:Destroy(); NPC.list[p.UserId] = nil end
+	end)
+end
+return NPC
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
 local RunService = game:GetService("RunService")
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
@@ -553,7 +1006,7 @@ function Scheduler.start()
 	end)
 end
 return Scheduler
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Backend tracker: server-side only, no client trust. Collects per-match balance + performance data so
 -- tuning decisions come from measurements (§15.3, §25.3), not feel. Summary is printed as one JSON line
 -- ("[V1Telemetry] {...}") and saved once per match to DataStore "V1MatchSummaries" (idempotent by matchId).
@@ -570,7 +1023,7 @@ local m -- current match record
 local function fresh()
 	return {
 		matchId = HttpService:GenerateGUID(false), startedAt = os.time(), t0 = os.clock(),
-		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, perf = {},
+		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, players = {}, perf = {},
 		cash = { earned = 0, spent = 0, refunded = 0 }, leaks = 0, peakEnemies = 0, curWave = nil,
 	}
 end
@@ -581,6 +1034,14 @@ local function tower(defId)
 	if not t then t = { built = 0, upgrades = 0, sold = 0, damage = 0, kills = 0 }; m.byTower[defId] = t end
 	return t
 end
+
+--- Per-player contribution (damage by source, wall seconds, rally buffs...). Results screen reads this.
+function Telemetry.contrib(uid: number, key: string, amount: number)
+	local p = m.players[uid]
+	if not p then p = {}; m.players[uid] = p end
+	p[key] = (p[key] or 0) + amount
+end
+function Telemetry.players() return m.players end
 
 function Telemetry.beginMatch()
 	m = fresh()
@@ -641,7 +1102,7 @@ local function summary(result: string, reason: string)
 	return {
 		matchId = m.matchId, startedAt = m.startedAt, durationSec = math.round(os.clock() - m.t0), partySize = m.partySize,
 		result = result, reason = reason, wavesCleared = #m.waves, leaks = m.leaks, peakEnemies = m.peakEnemies,
-		cash = m.cash, byTower = m.byTower, waves = m.waves, perf = perf, events = m.events,
+		cash = m.cash, byTower = m.byTower, players = m.players, waves = m.waves, perf = perf, events = m.events,
 	}
 end
 
@@ -670,7 +1131,7 @@ end
 function Telemetry.current() return summary("InProgress", "") end
 
 return Telemetry
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -827,7 +1288,10 @@ local function fire(t, target, now)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
 		EnemyService.damage(target, dmg, uid, t.defId)
 	end
-	t.nextShot = now + def.cooldown
+	local mult = 1
+	if now < (t.rallyUntil or 0) then mult += Config.NPC.rally.attackSpeed end
+	if now < (t.cryUntil or 0) then mult += Config.HERO.cry.attackSpeed end
+	t.nextShot = now + def.cooldown / math.min(mult, Config.BUFF_CAP)
 	-- presentation only: clients draw the beam
 	TowerService.fx:FireAllClients("shot", origin(t), target.pos + Vector3.new(0, target.def.size.Y / 2, 0), def.beam, def.splashRadius or 0)
 end
@@ -847,7 +1311,7 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000017"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000016"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001A"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000019"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000018"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -931,7 +1395,82 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
+-- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CAS = game:GetService("ContextActionService")
+local player = Players.LocalPlayer
+
+local HeroControls = {}
+local BG = Color3.fromRGB(28, 36, 54)
+
+local DEFS = {
+	{ type = "mode",   key = Enum.KeyCode.E, label = "Wall/Mobile", cd = "CdMode" },
+	{ type = "mount",  key = Enum.KeyCode.V, label = "Horse",      cd = "CdMount", toggle = true },
+	{ type = "attack", key = Enum.KeyCode.F, label = "Attack",     cd = "CdAttack" },
+	{ type = "bash",   key = Enum.KeyCode.Z, label = "Bash",       cd = "CdBash" },
+	{ type = "cry",    key = Enum.KeyCode.X, label = "War Cry",    cd = "CdCry" },
+	{ type = "charge", key = Enum.KeyCode.C, label = "Charge",     cd = "CdCharge" },
+}
+
+function HeroControls.start(send)
+	local g = Instance.new("ScreenGui")
+	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "HeroHudGui", false, true, 1
+	g.Parent = player:WaitForChild("PlayerGui")
+
+	local info = Instance.new("TextLabel")
+	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(230, 44), UDim2.fromOffset(12, 56), BG, Color3.new(1, 1, 1)
+	info.TextScaled, info.Font = true, Enum.Font.GothamBold
+	info.Parent = g
+	Instance.new("UICorner").Parent = info
+
+	local buttons = {}
+	for i, d in DEFS do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.fromOffset(84, 52)
+		b.Position = UDim2.new(1, -12 - ((i - 1) % 3) * 90, 1, -200 - math.floor((i - 1) / 3) * 58)
+		b.AnchorPoint, b.BackgroundColor3, b.TextColor3 = Vector2.new(1, 1), BG, Color3.new(1, 1, 1)
+		b.TextScaled, b.Font, b.Text = true, Enum.Font.GothamBold, d.label
+		b.Parent = g
+		Instance.new("UICorner").Parent = b
+		b.Activated:Connect(function() send({ type = d.type }) end)
+		buttons[d] = b
+		CAS:BindAction("V1Hero_" .. d.type, function(_, st)
+			if st == Enum.UserInputState.Begin then send({ type = d.type }) end
+			return Enum.ContextActionResult.Pass
+		end, false, d.key)
+	end
+
+	RunService.RenderStepped:Connect(function()
+		local now = workspace:GetServerTimeNow()
+		local mode = player:GetAttribute("Mode") or "Mobile"
+		local down = player:GetAttribute("Defeated")
+		local mounted = player:GetAttribute("Mounted")
+		info.Text = if down then "DEFEATED - respawning"
+			else `{mode}  HP {player:GetAttribute("Hp") or 0}/{player:GetAttribute("MaxHp") or 0}`
+				.. (if mounted then `  Horse {player:GetAttribute("MountHp")}` else "")
+		for d, b in buttons do
+			local left = (player:GetAttribute(d.cd) or 0) - now
+			local text = d.label
+			if d.type == "mount" and mounted then text = "Dismount" end
+			if d.type == "mode" then text = if mode == "Wall" then "Mobile" else "Wall" end
+			b.Text = if left > 0 and not (d.type == "mount" and mounted) then `{text}\n{math.ceil(left)}` else text
+			b.BackgroundColor3 = if left > 0 or down then Color3.fromRGB(60, 60, 70) else BG
+		end
+	end)
+
+	-- Charge dash (presentation; server already applied the hit)
+	return function(kind, vec)
+		if kind ~= "charge" then return end
+		local c = player.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if r then r.AssemblyLinearVelocity = Vector3.new(vec.X, r.AssemblyLinearVelocity.Y, vec.Z) end
+	end
+end
+return HeroControls
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -1068,7 +1607,7 @@ function Hud:setState(st)
 	end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000014"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000017"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")
@@ -1082,6 +1621,7 @@ local Net = require(RS.V1.Net)
 local Placement = require(RS.V1.Placement)
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
+local HeroControls = require(script.Parent:WaitForChild("HeroControls"))
 
 local remotes = Net.get()
 local player = Players.LocalPlayer
@@ -1118,6 +1658,7 @@ hud = Hud.new({
 	end,
 	onCamera = function() CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end,
 })
+local onHeroFx = HeroControls.start(send)
 remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
 
 ContextActionService:BindAction("V1ToggleCamera", function(_, state)
@@ -1220,6 +1761,7 @@ end)
 -- Server effects (presentation only)
 remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then hud:toast(a); return end
+	if kind == "charge" then onHeroFx(kind, a); return end
 	if kind ~= "shot" then return end
 	local len = (b - a).Magnitude
 	local beam = Instance.new("Part")

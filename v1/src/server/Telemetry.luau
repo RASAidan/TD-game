@@ -15,7 +15,7 @@ local m -- current match record
 local function fresh()
 	return {
 		matchId = HttpService:GenerateGUID(false), startedAt = os.time(), t0 = os.clock(),
-		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, perf = {},
+		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, players = {}, perf = {},
 		cash = { earned = 0, spent = 0, refunded = 0 }, leaks = 0, peakEnemies = 0, curWave = nil,
 	}
 end
@@ -26,6 +26,14 @@ local function tower(defId)
 	if not t then t = { built = 0, upgrades = 0, sold = 0, damage = 0, kills = 0 }; m.byTower[defId] = t end
 	return t
 end
+
+--- Per-player contribution (damage by source, wall seconds, rally buffs...). Results screen reads this.
+function Telemetry.contrib(uid: number, key: string, amount: number)
+	local p = m.players[uid]
+	if not p then p = {}; m.players[uid] = p end
+	p[key] = (p[key] or 0) + amount
+end
+function Telemetry.players() return m.players end
 
 function Telemetry.beginMatch()
 	m = fresh()
@@ -86,7 +94,7 @@ local function summary(result: string, reason: string)
 	return {
 		matchId = m.matchId, startedAt = m.startedAt, durationSec = math.round(os.clock() - m.t0), partySize = m.partySize,
 		result = result, reason = reason, wavesCleared = #m.waves, leaks = m.leaks, peakEnemies = m.peakEnemies,
-		cash = m.cash, byTower = m.byTower, waves = m.waves, perf = perf, events = m.events,
+		cash = m.cash, byTower = m.byTower, players = m.players, waves = m.waves, perf = perf, events = m.events,
 	}
 end
 

@@ -12,6 +12,7 @@ local Net = require(RS.V1.Net)
 local Placement = require(RS.V1.Placement)
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
+local HeroControls = require(script.Parent:WaitForChild("HeroControls"))
 
 local remotes = Net.get()
 local player = Players.LocalPlayer
@@ -48,6 +49,7 @@ hud = Hud.new({
 	end,
 	onCamera = function() CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end,
 })
+local onHeroFx = HeroControls.start(send)
 remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
 
 ContextActionService:BindAction("V1ToggleCamera", function(_, state)
@@ -150,6 +152,7 @@ end)
 -- Server effects (presentation only)
 remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then hud:toast(a); return end
+	if kind == "charge" then onHeroFx(kind, a); return end
 	if kind ~= "shot" then return end
 	local len = (b - a).Magnitude
 	local beam = Instance.new("Part")
