@@ -13,6 +13,7 @@ local Core = require(script.Parent.CoreService)
 local Draft = require(script.Parent.DraftService)
 local Mods = require(script.Parent.Modifiers)
 local Profile = require(script.Parent.ProfileService)
+local Rejoin = require(script.Parent.RejoinService)
 local HttpService = game:GetService("HttpService")
 
 local M = Config.MATCH
@@ -160,10 +161,12 @@ function Match.init(r)
 			s.hostId = first and first.UserId or nil
 		end
 	end
-	Players.PlayerAdded:Connect(claimHost)
+	Players.PlayerAdded:Connect(function(p) claimHost(); Rejoin.onJoin(p) end)
 	Players.PlayerRemoving:Connect(function(p)
 		if p.UserId == s.hostId and s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
 			end_("Defeat", "Host left") -- no host migration in V1
+		elseif s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
+			Rejoin.onLeave(p, false) -- non-host: slot held 90 s; towers keep their owner id
 		end
 	end)
 	claimHost()
