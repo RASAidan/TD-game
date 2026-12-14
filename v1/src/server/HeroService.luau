@@ -11,7 +11,7 @@ local Telemetry = require(script.Parent.Telemetry)
 local Mods = require(script.Parent.Modifiers)
 
 local H, MT = Config.HERO, Config.MOUNT.horse
-local Hero = { heroes = {}, wallCdEnd = 0, defeats = 0 }
+local Hero = { saved = {}, heroes = {}, wallCdEnd = 0, defeats = 0 }
 local remotes
 
 local function serverNow() return workspace:GetServerTimeNow() end
@@ -313,6 +313,7 @@ end
 
 function Hero.reset()
 	Hero.wallCdEnd = 0
+	Hero.saved = {}
 	for _, h in Hero.heroes do
 		if h.barrier then h.barrier:Destroy() end
 		if h.horse then h.horse:Destroy() end
@@ -327,6 +328,12 @@ function Hero.init(r)
 	remotes = r
 	local function add(p)
 		Hero.heroes[p.UserId] = newHero(p)
+		local sv = Hero.saved[p.UserId] -- rejoin within the slot window: cooldowns carry over (absolute timestamps), HP/mount reset
+		Hero.saved[p.UserId] = nil
+		if sv and os.clock() < sv.expires then
+			local h = Hero.heroes[p.UserId]
+			h.cd, h.mountReadyAt = sv.cd, sv.mountReadyAt
+		end
 		p.CharacterAdded:Connect(function() local h = Hero.heroes[p.UserId]; if h then h.lastPos = nil end end)
 	end
 	Players.PlayerAdded:Connect(add)
@@ -334,6 +341,7 @@ function Hero.init(r)
 	Players.PlayerRemoving:Connect(function(p)
 		local h = Hero.heroes[p.UserId]
 		if h then
+			Hero.saved[p.UserId] = { cd = h.cd, mountReadyAt = h.mountReadyAt, expires = os.clock() + Config.REJOIN.seconds }
 			if h.barrier then h.barrier:Destroy() end
 			if h.horse then h.horse:Destroy() end
 			Hero.heroes[p.UserId] = nil

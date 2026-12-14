@@ -161,7 +161,14 @@ function Match.init(r)
 			s.hostId = first and first.UserId or nil
 		end
 	end
-	Players.PlayerAdded:Connect(function(p) claimHost(); Rejoin.onJoin(p) end)
+	Players.PlayerAdded:Connect(function(p)
+		local live = s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat"
+		if live and not Rejoin.onJoin(p) then
+			p:Kick("Match in progress. Join the next one.") -- only slot holders may enter a live match
+			return
+		end
+		claimHost()
+	end)
 	Players.PlayerRemoving:Connect(function(p)
 		if p.UserId == s.hostId and s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
 			end_("Defeat", "Host left") -- no host migration in V1
