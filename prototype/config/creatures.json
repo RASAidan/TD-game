@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "units": "hp in HP, speed in tile units per tick (50 = 1 tile/s), armor = flat damage removed per hit (min 1 damage)",
+  "scaling": {
+    "hpByWave_bp": { "type": "exp", "a": 10000, "b": 1.12, "x0": 1, "note": "wave 15 = 4.9x" },
+    "hpByTier_bp": { "type": "exp", "a": 10000, "b": 1.2, "x0": 1, "note": "tier 10 = 5.2x" },
+    "armorByTier": { "type": "linear", "a": 0, "b": 1, "x0": 1, "note": "added to armored creatures only" },
+    "speedByTier_bp": { "type": "linear", "a": 10000, "b": 150, "x0": 1, "max": 11500 }
+  },
+  "fogDamageReductionPerDensity_bp": 1500,
+  "tint": { "sameColorTaken_bp": 6000, "oppositeMixTaken_bp": 12000, "maxRepeat": 2, "opposites": { "gold": "violet", "red": "green", "blue": "amber" } },
+  "creatures": [
+    { "id": "mistling", "role": "crawler", "hp": 60, "speed": 50, "armor": 0, "threat": 1, "leak": 1, "fear": 1, "heroAttack": 4 },
+    { "id": "skitter", "role": "runner", "hp": 40, "speed": 100, "armor": 0, "threat": 1, "leak": 1, "fear": 2, "heroAttack": 3 },
+    { "id": "shellback", "role": "armored", "hp": 200, "speed": 30, "armor": 6, "threat": 3, "leak": 2, "fear": 0, "heroAttack": 10, "traits": ["platesCrackAt50"] },
+    { "id": "murkwing", "role": "flyer", "hp": 80, "speed": 65, "armor": 0, "threat": 2, "leak": 1, "fear": null, "flying": true, "heroAttack": 0, "traits": ["snuff: -1 light level on nearest tower for 60 ticks, once"] },
+    { "id": "twinnie", "role": "splitter", "hp": 90, "speed": 45, "armor": 0, "threat": 2, "leak": 1, "fear": 1, "heroAttack": 5, "splitsInto": { "id": "twinnieHalf", "count": 2, "hp": 35 } },
+    { "id": "veiler", "role": "hidden", "hp": 70, "speed": 55, "armor": 0, "threat": 2, "leak": 1, "fear": 3, "heroAttack": 6, "traits": ["hiddenAtDensity3", "hiddenUnlessLit"] }
+  ],
+  "elites": [
+    { "id": "gloamhound", "hp": 900, "speed": 70, "armor": 3, "threat": 12, "leak": 3, "fear": 1, "fromWave": 11, "traits": ["eatsLight: lit tiles r1 -1 level"] },
+    { "id": "hushwyrm", "hp": 1200, "speed": 45, "armor": 2, "threat": 14, "leak": 3, "fear": 0, "fromWave": 12, "traits": ["burrows under density >= 2: untargetable"] },
+    { "id": "mirefacedColossus", "hp": 2400, "speed": 25, "armor": 8, "threat": 20, "leak": 4, "fear": 0, "fromWave": 13, "traits": ["immune to slow"] }
+  ],
+  "bosses": {
+    "hollowbeast": {
+      "waves": [5, 10],
+      "hp": 2000, "speed": 25, "armor": 4, "leak": 5, "threat": 30,
+      "traits": ["dragsFog: tiles crossed +1 density", "takesRunTint"],
+      "regionVariants": { "1": "oldCragmaw" }
+    },
+    "duskLord": {
+      "waves": [15],
+      "hp": 8000, "speed": 20, "armor": 6, "leak": 20, "threat": 60,
+      "phases": [
+        { "atHp_bp": 10000, "rule": "walks; summons 6 mistlings every 200 ticks" },
+        { "atHp_bp": 6000, "rule": "eats light: towers within 2 tiles -1 light level" },
+        { "atHp_bp": 3000, "rule": "shield = 15% max HP, only White light or Starfall breaks it" }
+      ],
+      "regionVariants": { "1": "oldCragmawAwakened", "2": "nerissa", "3": "charredStag", "4": "oldHoarfrost", "5": "castor", "6": "shepherd" }
+    },
+    "titans": {
+      "note": "Guild Siege bosses, the dark twins of the Old Lights.",
+      "list": ["antleredDark", "ashwyrm", "hollowHeron", "rotbear", "thousandEyedNight"]
+    }
+  }
+}

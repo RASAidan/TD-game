@@ -1,0 +1,538 @@
+{
+ "version": "proposal-1",
+ "note": "Proposal from the hero design thread (see heroes/hero-design.md). Merge into systems/config/heroes.json is up to the systems thread. Same units as heroes.json (20 ticks/s, distances in 1/1000 tile).",
+ "archetypes": {
+  "warden": {
+   "family": "hold",
+   "difficulty": "easy",
+   "motives": [
+    "challenge",
+    "strategy"
+   ],
+   "brainhex": [
+    "survivor",
+    "mastermind"
+   ]
+  },
+  "vanguard": {
+   "family": "hold",
+   "difficulty": "easy",
+   "motives": [
+    "destruction",
+    "excitement"
+   ],
+   "brainhex": [
+    "daredevil",
+    "conqueror"
+   ]
+  },
+  "marksman": {
+   "family": "strike",
+   "difficulty": "medium",
+   "motives": [
+    "power",
+    "challenge"
+   ],
+   "brainhex": [
+    "conqueror"
+   ]
+  },
+  "stalker": {
+   "family": "strike",
+   "difficulty": "hard",
+   "motives": [
+    "excitement",
+    "competition"
+   ],
+   "brainhex": [
+    "daredevil"
+   ]
+  },
+  "binder": {
+   "family": "shape",
+   "difficulty": "hard",
+   "motives": [
+    "strategy",
+    "challenge"
+   ],
+   "brainhex": [
+    "mastermind"
+   ]
+  },
+  "seer": {
+   "family": "shape",
+   "difficulty": "medium",
+   "motives": [
+    "strategy",
+    "discovery"
+   ],
+   "brainhex": [
+    "mastermind",
+    "seeker"
+   ]
+  },
+  "mender": {
+   "family": "grow",
+   "difficulty": "easy",
+   "motives": [
+    "community",
+    "strategy"
+   ],
+   "brainhex": [
+    "socialiser",
+    "survivor"
+   ]
+  },
+  "caller": {
+   "family": "grow",
+   "difficulty": "medium",
+   "motives": [
+    "fantasy",
+    "power"
+   ],
+   "brainhex": [
+    "seeker",
+    "achiever"
+   ]
+  },
+  "lamplighter": {
+   "family": "grow",
+   "difficulty": "medium",
+   "motives": [
+    "design",
+    "completion",
+    "strategy"
+   ],
+   "brainhex": [
+    "mastermind"
+   ]
+  }
+ },
+ "rules": {
+  "deterministicKits": "No crit or proc chance in any hero kit. Randomness lives in enemy swarms only.",
+  "powerBudget": "sqrt(hp x dps) x rangeFactor (melee 1.0, range <= 3000: 0.85, longer: 0.7). Keep every hero inside the current band.",
+  "maxBodiesPerPlayer": 4,
+  "summonsAreNotTowers": true,
+  "temporaryWallsObeyWallRules": "A hero-made wall may never close the last route; tiles that would close it do not rise and the preview shows this.",
+  "rankedTargets": {
+   "winRateMin_bp": 4800,
+   "winRateMax_bp": 5200,
+   "banReviewIfPickRateOver_bp": 6000,
+   "banReviewIfWinRateOver_bp": 5400
+  },
+  "noDuplicateHeroPerTeam": true
+ },
+ "tagsForExistingHeroes": {
+  "aric": {
+   "archetype": "warden",
+   "side": "seer"
+  },
+  "brenna": {
+   "archetype": "vanguard"
+  },
+  "quill": {
+   "archetype": "marksman",
+   "side": "binder"
+  },
+  "mossa": {
+   "archetype": "mender",
+   "side": "binder"
+  },
+  "ves": {
+   "archetype": "seer"
+  },
+  "sable": {
+   "archetype": "stalker"
+  },
+  "tobble": {
+   "archetype": "lamplighter",
+   "side": "builder"
+  },
+  "maren": {
+   "archetype": "warden",
+   "side": "gate"
+  }
+ },
+ "newHeroes": [
+  {
+   "id": "ottoline",
+   "name": "Ottoline Brightpurse",
+   "house": "aldervane",
+   "light": "solenne",
+   "color": "gold",
+   "archetype": "lamplighter",
+   "side": "seer",
+   "starter": false,
+   "attack": "ranged",
+   "hp": 300,
+   "damage": 12,
+   "cooldown": 14,
+   "range": 2500,
+   "speed": 45,
+   "bodyWidth": 1,
+   "passive": {
+    "id": "ledger",
+    "goldPerKillInAura": 1,
+    "maxPerWave": 15,
+    "text": "+1 gold for each creature killed inside her aura, max 15 per wave."
+   },
+   "active": {
+    "id": "lampPost",
+    "cooldownTicks": 300,
+    "maxPosts": 3,
+    "postLightLevel": 1,
+    "postRadius": 1000,
+    "text": "Place a Lamp Post on an empty tile: permanent light 1, radius 1, painted gold, burns fog. Max 3; a 4th moves the oldest. Posts don't block."
+   },
+   "ultimate": {
+    "id": "gildedHour",
+    "chargeDamage": 1000,
+    "durationTicks": 160,
+    "goldMult_bp": 20000,
+    "glowMult_bp": 20000,
+    "text": "For 8 s, kills anywhere drop double gold and Glow."
+   },
+   "talents": [
+    [
+     "Lamp Post radius +0.5",
+     "posts slow 10%"
+    ],
+    [
+     "Ledger max 20",
+     "+20% HP"
+    ],
+    [
+     "Gilded Hour 10 s",
+     "Gilded Hour also charges your patron's power"
+    ]
+   ],
+   "counters": [
+    "murkwing",
+    "gloamhound",
+    "shellback"
+   ],
+   "rankedAllowed": false,
+   "rankedNote": "Banned from ranked for now (Aidan, 14 Dec 2026). PvE only."
+  },
+  {
+   "id": "rook",
+   "name": "Rook Embersire",
+   "house": "brannock",
+   "light": "vharak",
+   "color": "red",
+   "archetype": "caller",
+   "side": "warden",
+   "starter": false,
+   "attack": "ranged",
+   "hp": 420,
+   "damage": 14,
+   "cooldown": 16,
+   "range": 1500,
+   "speed": 45,
+   "bodyWidth": 1,
+   "summon": {
+    "id": "cinderhound",
+    "count": 2,
+    "hp": 120,
+    "damage": 8,
+    "cooldown": 14,
+    "bodyWidth": 1,
+    "speed": 60,
+    "respawnTicks": 160,
+    "hpFromHeroGear_bp": 5000
+   },
+   "passive": {
+    "id": "pack",
+    "text": "2 Cinderhounds follow Rook and block 1 tile each. A downed hound returns after 8 s."
+   },
+   "active": {
+    "id": "rallyHorn",
+    "cooldownTicks": 200,
+    "range": 5000,
+    "text": "Send the hounds to a tile within 5 tiles; they hold there and draw attacks."
+   },
+   "ultimate": {
+    "id": "wildfirePack",
+    "chargeDamage": 1400,
+    "durationTicks": 200,
+    "extraHounds": 2,
+    "trailDps": 8,
+    "text": "+2 hounds for 10 s; all hounds leave a burning red trail."
+   },
+   "talents": [
+    [
+     "hounds +20% HP",
+     "Rally Horn range +2"
+    ],
+    [
+     "hounds strip 1 armor per hit",
+     "hound respawn 6 s"
+    ],
+    [
+     "Wildfire Pack 14 s",
+     "trail burns fog 2x"
+    ]
+   ],
+   "counters": [
+    "twinnie",
+    "shellback",
+    "murkwing"
+   ]
+  },
+  {
+   "id": "isolde",
+   "name": "Isolde Frostglass",
+   "house": "vantry",
+   "light": "ilyth",
+   "color": "blue",
+   "archetype": "binder",
+   "starter": false,
+   "attack": "ranged",
+   "hp": 300,
+   "damage": 12,
+   "cooldown": 16,
+   "range": 3000,
+   "speed": 50,
+   "bodyWidth": 1,
+   "passive": {
+    "id": "rime",
+    "slowPerHit_bp": 1000,
+    "maxSlow_bp": 3000,
+    "durationTicks": 40,
+    "text": "Hits slow 10%, stacking to 30%, for 2 s."
+   },
+   "active": {
+    "id": "glassWall",
+    "cooldownTicks": 360,
+    "length": 3,
+    "durationTicks": 100,
+    "range": 4000,
+    "text": "Raise a 3-tile ice wall for 5 s. Obeys wall rules. Beams passing through tint the ice tiles."
+   },
+   "ultimate": {
+    "id": "mirrorPrison",
+    "chargeDamage": 1500,
+    "radius": 2000,
+    "freezeTicks": 60,
+    "bossSlow_bp": 5000,
+    "frozenBlueTaken_bp": 2000,
+    "text": "Freeze all creatures in a 2-tile circle for 3 s (bosses slowed 50%). Frozen creatures take +20% from blue."
+   },
+   "talents": [
+    [
+     "Glass Wall 4 tiles",
+     "Glass Wall 7 s"
+    ],
+    [
+     "Rime max 40%",
+     "+1 tile range"
+    ],
+    [
+     "Prison radius +0.5",
+     "Prison leaves ice tiles that slow 20% for 4 s"
+    ]
+   ],
+   "counters": [
+    "mirefacedColossus",
+    "murkwing",
+    "hushwyrm"
+   ]
+  },
+  {
+   "id": "hob",
+   "name": "Hob Thornback",
+   "house": "thornwood",
+   "light": "bramm",
+   "color": "green",
+   "archetype": "warden",
+   "starter": false,
+   "attack": "melee",
+   "hp": 700,
+   "damage": 14,
+   "cooldown": 18,
+   "range": 800,
+   "speed": 35,
+   "bodyWidth": 2,
+   "passive": {
+    "id": "barkskin",
+    "thornsPerHit": 3,
+    "text": "Creatures that hit Hob take 3 damage per hit."
+   },
+   "active": {
+    "id": "takeRoot",
+    "toggle": true,
+    "cooldownTicks": 60,
+    "rootedBodyWidth": 4,
+    "rootedDamageTaken_bp": -3000,
+    "uprootTicks": 30,
+    "text": "Toggle. Rooted: body 4 tiles, 30% less damage taken, can't move. Uprooting takes 1.5 s."
+   },
+   "ultimate": {
+    "id": "brambleLine",
+    "chargeDamage": 1300,
+    "length": 5,
+    "durationTicks": 160,
+    "slow_bp": 6000,
+    "dps": 10,
+    "solid": false,
+    "text": "Grow a 5-tile thorn line for 8 s. Not solid: creatures crossing are slowed 60% and take 10 dps."
+   },
+   "talents": [
+    [
+     "Barkskin 5",
+     "rooted heals 1% HP/s"
+    ],
+    [
+     "uproot 0.75 s",
+     "+20% HP"
+    ],
+    [
+     "Bramble Line 7 tiles",
+     "Bramble tiles become moss (light 1) after"
+    ]
+   ],
+   "counters": [
+    "murkwing",
+    "skitter",
+    "hushwyrm",
+    "twinnie"
+   ]
+  },
+  {
+   "id": "corvin",
+   "name": "Corvin Skyreader",
+   "house": "elsmere",
+   "light": "oruun",
+   "color": "violet",
+   "archetype": "marksman",
+   "side": "artillery",
+   "starter": false,
+   "attack": "ranged",
+   "hp": 240,
+   "damage": 40,
+   "cooldown": 40,
+   "range": 6000,
+   "minRange": 1500,
+   "splashRadius": 600,
+   "projectileDelayTicks": 20,
+   "speed": 45,
+   "bodyWidth": 1,
+   "passive": {
+    "id": "reckoning",
+    "bonusOnLight2Plus_bp": 2500,
+    "text": "+25% damage to creatures standing on light 2+ tiles. Shots land 1 s after firing, so lead your target."
+   },
+   "active": {
+    "id": "cometLane",
+    "cooldownTicks": 320,
+    "delayTicks": 30,
+    "damage": 80,
+    "length": 6,
+    "text": "Aim a line; 1.5 s later a comet sweeps it for 80 damage and paints it violet."
+   },
+   "ultimate": {
+    "id": "constellation",
+    "chargeDamage": 1600,
+    "durationTicks": 120,
+    "damageTaken_bp": 2000,
+    "reveals": true,
+    "text": "Tap 3 points: for 6 s creatures inside the triangle are revealed and take +20%."
+   },
+   "talents": [
+    [
+     "splash +0.3 tile",
+     "shot delay 0.75 s"
+    ],
+    [
+     "Comet Lane 8 tiles",
+     "comet stuns 0.5 s"
+    ],
+    [
+     "Constellation 8 s",
+     "Constellation +30%"
+    ]
+   ],
+   "counters": [
+    "skitter",
+    "shellback",
+    "veiler"
+   ]
+  }
+ ],
+ "inventoryBuilds": {
+  "note": "Suggestions only; the systems thread owns inventory and its store. Items stay fixed-stat and free-earnable; ranked uses the fixed ranked kit.",
+  "warden": {
+   "weapon": "keeperSpear",
+   "charm": "mossCharm",
+   "lantern": "brassLantern",
+   "newItemIdeas": [
+    "bulwarkPlate: +1 body width",
+    "tauntBell: blocked creatures can't target others"
+   ]
+  },
+  "vanguard": {
+   "weapon": "emberBlade",
+   "charm": "wardCharm",
+   "lantern": "houseLantern",
+   "newItemIdeas": [
+    "leapingBoots: -20% active cooldown"
+   ]
+  },
+  "marksman": {
+   "weapon": "lensBow",
+   "charm": "starCharm",
+   "lantern": "houseLantern",
+   "newItemIdeas": [
+    "longLens: +25% damage vs creatures 4+ tiles away"
+   ]
+  },
+  "stalker": {
+   "weapon": "emberBlade",
+   "charm": "wardCharm",
+   "lantern": "glowLantern",
+   "newItemIdeas": [
+    "hushCloak: stay unseen 2 s after leaving fog"
+   ]
+  },
+  "binder": {
+   "weapon": "lensBow",
+   "charm": "starCharm",
+   "lantern": "brassLantern",
+   "newItemIdeas": [
+    "frostPrism: control effects +0.5 s"
+   ]
+  },
+  "seer": {
+   "weapon": "lensBow",
+   "charm": "starCharm",
+   "lantern": "houseLantern",
+   "newItemIdeas": [
+    "oraclesEye: marks +2 s"
+   ]
+  },
+  "mender": {
+   "weapon": "lensBow",
+   "charm": "mossCharm",
+   "lantern": "glowLantern",
+   "newItemIdeas": [
+    "kinshipLocket: heals spill to a co-op ally's hero"
+   ]
+  },
+  "caller": {
+   "weapon": "keeperSpear",
+   "charm": "mossCharm",
+   "lantern": "brassLantern",
+   "newItemIdeas": [
+    "packCollar: summons +25% HP"
+   ]
+  },
+  "lamplighter": {
+   "weapon": "lensBow",
+   "charm": "starCharm",
+   "lantern": "glowLantern",
+   "newItemIdeas": [
+    "lampKit: +1 Lamp Post"
+   ]
+  }
+ }
+}

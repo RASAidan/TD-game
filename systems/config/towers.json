@@ -1,0 +1,641 @@
+{
+ "version": 2,
+ "units": "damage in HP, cooldown in ticks (20/s), range in tile units (1000 = 1 tile), cost in gold",
+ "inRunUpgrades": {
+  "note": "Unit upgrades inside a night, bought with gold. Separate from meta Level. Ranks I-III are linear; at Rank III pick one of two Rank IV branches (A or B). Selling refunds the whole chain.",
+  "costMult_bp": {
+   "I": 10000,
+   "II": 10000,
+   "III": 17500,
+   "IV": 25000
+  },
+  "damageMult_bp": {
+   "I": 10000,
+   "II": 18000,
+   "III": 32000,
+   "IV": 45000
+  },
+  "rangeAdd": {
+   "I": 0,
+   "II": 500,
+   "III": 1000,
+   "IV": 1000
+  },
+  "branchRule": "Rank IV A/B effects add to the Rank IV defaults. One branch per tower; rebuild to switch.",
+  "visuals": "Ranks I-III = design L1-L3 looks; Rank IV adds a branch-specific crown part"
+ },
+ "metaLevel": {
+  "min": 1,
+  "max": 15,
+  "maxByLighthouse": "lighthouseLevel + 5",
+  "damageMult_bp": {
+   "type": "linear",
+   "a": 10000,
+   "b": 600,
+   "x0": 1,
+   "note": "+6% per level, L15 = 1.84x"
+  },
+  "perks": {
+   "5": "rangeBonus +250",
+   "10": "pick 1 of 2 tower talents (options, not stats)",
+   "15": "visual crown + second talent slot"
+  },
+  "upgradeCost": {
+   "coins": {
+    "type": "exp",
+    "a": 50,
+    "b": 1.5,
+    "x0": 2,
+    "round": 5
+   },
+   "shards": {
+    "type": "exp",
+    "a": 5,
+    "b": 1.4,
+    "x0": 2,
+    "round": 1
+   },
+   "timerSeconds": {
+    "type": "exp",
+    "a": 120,
+    "b": 1.7,
+    "x0": 2,
+    "round": 60,
+    "max": 86400
+   }
+  },
+  "supportScaling": "for non-damage towers, meta level scales the main effect value by the same multiplier"
+ },
+ "towers": [
+  {
+   "id": "beacon",
+   "house": "aldervane",
+   "color": "gold",
+   "role": "single target",
+   "attack": "hitscan",
+   "hits": [
+    "ground",
+    "air"
+   ],
+   "cost": 50,
+   "damage": 12,
+   "cooldown": 10,
+   "range": 3000,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 1
+   },
+   "branches": {
+    "A": {
+     "name": "Lighthouse",
+     "effect": "+2 tiles range, +50% damage vs bosses"
+    },
+    "B": {
+     "name": "Twin Beam",
+     "effect": "hits 2 targets; prefers creatures touching the hero"
+    }
+   }
+  },
+  {
+   "id": "flare",
+   "house": "brannock",
+   "color": "red",
+   "role": "burn beam",
+   "attack": "hitscan",
+   "hits": [
+    "ground",
+    "air"
+   ],
+   "cost": 70,
+   "damage": 8,
+   "cooldown": 10,
+   "range": 3000,
+   "burnDps": 6,
+   "burnTicks": 40,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 1
+   },
+   "note": "v2.1: red is a beam again so it paints and mixes (Amber, Violet, White). Splash moved to Ember Mortar.",
+   "branches": {
+    "A": {
+     "name": "Wildfire",
+     "effect": "burn spreads to creatures within 0.5 tile"
+    },
+    "B": {
+     "name": "Hero's Cover",
+     "effect": "+60% damage to creatures touching the hero"
+    }
+   }
+  },
+  {
+   "id": "prism",
+   "house": "vantry",
+   "color": "blue",
+   "role": "slow + colour",
+   "attack": "cone",
+   "hits": [
+    "ground",
+    "air"
+   ],
+   "cost": 60,
+   "damage": 4,
+   "cooldown": 5,
+   "range": 2500,
+   "slow_bp": 3000,
+   "slowTicks": 20,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 1
+   },
+   "branches": {
+    "A": {
+     "name": "Deep Frost",
+     "effect": "slow 50%; 5 s on one creature freezes it 1 s"
+    },
+    "B": {
+     "name": "Spectrum",
+     "effect": "paints blue + your second colour pick"
+    }
+   }
+  },
+  {
+   "id": "emberMortar",
+   "house": "brannock",
+   "color": "red",
+   "role": "splash (the main splash tower)",
+   "attack": "lob",
+   "hits": [
+    "ground"
+   ],
+   "cost": 90,
+   "damage": 30,
+   "splashRadius": 1200,
+   "travelTicks": 24,
+   "cooldown": 36,
+   "range": 6000,
+   "minRange": 1500,
+   "paints": false,
+   "unlock": {
+    "lighthouse": 1
+   },
+   "note": "Lobbed shells, ground only. The splash answer to swarms, and great on creatures stopped at the hero or a wall ('hold and shell'). Doesn't paint: only beams mix.",
+   "branches": {
+    "A": {
+     "name": "Siege Shell",
+     "effect": "+100% damage to creatures that haven't moved for 1 s"
+    },
+    "B": {
+     "name": "Cluster",
+     "effect": "shell splits into 4 small blasts"
+    }
+   }
+  },
+  {
+   "id": "sunburst",
+   "house": "aldervane",
+   "color": "gold",
+   "role": "anti-armor",
+   "attack": "pulse",
+   "hits": [
+    "ground"
+   ],
+   "cost": 80,
+   "damage": 40,
+   "cooldown": 30,
+   "range": 2000,
+   "armorShred": 2,
+   "ignoresArmor": true,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 2
+   },
+   "branches": {
+    "A": {
+     "name": "Sundering",
+     "effect": "armor shred 4; breaks Bulwark shields in one pulse"
+    },
+    "B": {
+     "name": "Halo",
+     "effect": "each pulse heals the hero 3% max HP if in range"
+    }
+   }
+  },
+  {
+   "id": "glowcapGarden",
+   "house": "thornwood",
+   "color": "green",
+   "mixed": true,
+   "role": "economy",
+   "attack": "none",
+   "hits": [],
+   "cost": 100,
+   "range": 1500,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 2
+   },
+   "effect": "+6 gold at wave end; light level 1 in range (burns fog for Glow)",
+   "branches": {
+    "A": {
+     "name": "Harvest",
+     "effect": "+15 gold per wave"
+    },
+    "B": {
+     "name": "Oil Cap",
+     "effect": "+10 Lantern Oil interest cap"
+    }
+   }
+  },
+  {
+   "id": "sparkcoil",
+   "house": "elsmere",
+   "color": "violet",
+   "mixed": true,
+   "role": "chain",
+   "attack": "chain",
+   "hits": [
+    "ground",
+    "air"
+   ],
+   "cost": 90,
+   "damage": 20,
+   "chainJumps": 4,
+   "chainFalloff_bp": 8000,
+   "cooldown": 20,
+   "range": 3000,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 3
+   },
+   "branches": {
+    "A": {
+     "name": "Storm Crown",
+     "effect": "7 jumps, no falloff vs flyers"
+    },
+    "B": {
+     "name": "Grounding Rod",
+     "effect": "chain starts at the hero, jumps only between creatures touching the hero or a wall, +50% damage"
+    }
+   }
+  },
+  {
+   "id": "kiteLantern",
+   "house": "aldervane",
+   "color": "gold",
+   "role": "anti-air",
+   "attack": "hitscan",
+   "hits": [
+    "air"
+   ],
+   "cost": 65,
+   "damage": 30,
+   "cooldown": 12,
+   "range": 4000,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 3
+   },
+   "note": "Flying lantern on a tether. Air only: the answer to flyers that skip the hero.",
+   "branches": {
+    "A": {
+     "name": "Sky Net",
+     "effect": "hit flyers are grounded 2 s, so the hero and walls can block them"
+    },
+    "B": {
+     "name": "Flock",
+     "effect": "3 small kites, splash vs swarms"
+    }
+   }
+  },
+  {
+   "id": "menderLantern",
+   "house": "thornwood",
+   "color": "green",
+   "mixed": true,
+   "role": "heal hero + repair walls",
+   "attack": "none",
+   "hits": [],
+   "cost": 90,
+   "range": 2500,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 3
+   },
+   "effect": "heals the hero 2% max HP/s and repairs walls 2%/s in range",
+   "branches": {
+    "A": {
+     "name": "Lifebloom",
+     "effect": "4%/s; 15% burst when the hero drops below 30% (once per wave)"
+    },
+    "B": {
+     "name": "Rebirth Lamp",
+     "effect": "hero respawns here, 30% faster"
+    }
+   }
+  },
+  {
+   "id": "bellows",
+   "house": "thornwood",
+   "color": "green",
+   "mixed": true,
+   "role": "fog clear + reveal",
+   "attack": "cone",
+   "hits": [
+    "ground",
+    "air"
+   ],
+   "cost": 70,
+   "damage": 3,
+   "cooldown": 10,
+   "range": 2500,
+   "fogBurnBonus": 1,
+   "revealsHidden": true,
+   "lightLevelBonus": 1,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 4
+   },
+   "branches": {
+    "A": {
+     "name": "Gale",
+     "effect": "pushes creatures 0.5 tile back each puff (not bosses)"
+    },
+    "B": {
+     "name": "Spore Cloud",
+     "effect": "revealed creatures +20% damage taken; Glow in its cone x2"
+    }
+   }
+  },
+  {
+   "id": "cinderTrap",
+   "house": "brannock",
+   "color": "red",
+   "role": "path trap",
+   "attack": "trap",
+   "hits": [
+    "ground"
+   ],
+   "cost": 40,
+   "damage": 8,
+   "cooldown": 5,
+   "range": 0,
+   "placement": "path tiles only, max 6, doesn't block",
+   "paints": false,
+   "unlock": {
+    "lighthouse": 4
+   },
+   "note": "Burns what stands on it. The hero is immune, so a hero standing on traps burns everything that stops to attack it.",
+   "branches": {
+    "A": {
+     "name": "Magma Bed",
+     "effect": "covers a 3-tile line"
+    },
+    "B": {
+     "name": "Snare",
+     "effect": "first creature every 3 s is rooted 1.5 s"
+    }
+   }
+  },
+  {
+   "id": "bellTower",
+   "house": "vantry",
+   "color": "blue",
+   "role": "stun + peel",
+   "attack": "pulse",
+   "hits": [
+    "ground"
+   ],
+   "cost": 85,
+   "damage": 10,
+   "cooldown": 80,
+   "range": 2500,
+   "stunTicks": 20,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 4
+   },
+   "note": "Stuns everything in range. Saves a swarmed hero.",
+   "branches": {
+    "A": {
+     "name": "Great Bell",
+     "effect": "stun 1.5 s, cooldown -20%"
+    },
+    "B": {
+     "name": "Recall Bell",
+     "effect": "knocks creatures touching the hero 1 tile back and cleanses its slows"
+    }
+   }
+  },
+  {
+   "id": "wardstone",
+   "house": "elsmere",
+   "color": "violet",
+   "mixed": true,
+   "role": "shield + buff",
+   "attack": "none",
+   "hits": [],
+   "cost": 95,
+   "range": 2000,
+   "paints": true,
+   "unlock": {
+    "lighthouse": 5
+   },
+   "effect": "at wave start, shields the hero and walls in range for 15% of max HP; towers in range +10% damage",
+   "branches": {
+    "A": {
+     "name": "Bastion",
+     "effect": "shield 30%, recharges after 6 s without damage"
+    },
+    "B": {
+     "name": "Star Ward",
+     "effect": "towers in range +25% damage, no shields"
+    }
+   }
+  },
+  {
+   "id": "mirrorPost",
+   "house": "vantry",
+   "color": "blue",
+   "role": "beam support",
+   "attack": "none",
+   "hits": [],
+   "cost": 55,
+   "range": 0,
+   "paints": false,
+   "unlock": {
+    "lighthouse": 6
+   },
+   "effect": "beams that hit it bend 90 degrees (player picks the side), +10% damage after the bend",
+   "branches": {
+    "A": {
+     "name": "Splitter",
+     "effect": "splits a beam into two at 70% each"
+    },
+    "B": {
+     "name": "Burning Glass",
+     "effect": "+40% damage, range -1 tile"
+    }
+   }
+  }
+ ],
+ "walls": {
+  "note": "Buildable path pieces, solid to ground creatures. Walls may never close every route (placement refused if any spawn can't reach the gate). Only the hero can close the last gap.",
+  "maxPerNight": {
+   "default": 8,
+   "lighthouse5": 12
+  },
+  "hpScaleByLighthouse_bp": {
+   "type": "linear",
+   "a": 10000,
+   "b": 1000,
+   "x0": 1,
+   "note": "+10% wall HP per Lighthouse level; walls have no shards or meta level"
+  },
+  "repair": {
+   "buildPhase": "free full repair",
+   "duringWave": "Mender Lantern, or 1 gold per 10 HP"
+  },
+  "attackedWhen": "creatures attack a wall only if it is in their way with no other route, or if they have the wallBreaker trait",
+  "shieldwall": "walls next to the hero take -30% damage; the hero takes -10% per adjacent wall (max -20%)",
+  "gatehold": "a 1-tile gap between walls with the hero standing in it is a Gatehold: every ground creature must go through the hero. Towers get +15% damage vs creatures queued at a Gatehold.",
+  "ranks": [
+   {
+    "rank": "I",
+    "id": "barricade",
+    "cost": 10,
+    "hp": 200,
+    "armor": 0
+   },
+   {
+    "rank": "II",
+    "id": "stoneWall",
+    "cost": 25,
+    "hp": 600,
+    "armor": 3
+   },
+   {
+    "rank": "III",
+    "id": "ironWall",
+    "cost": 50,
+    "hp": 1200,
+    "armor": 6
+   }
+  ],
+  "branches": {
+   "A": {
+    "id": "lanternWall",
+    "cost": 60,
+    "effect": "light level 1 on the wall and both sides: herds creatures, burns fog for Glow"
+   },
+   "B": {
+    "id": "thornWall",
+    "cost": 60,
+    "effect": "attackers take 25% of their hit back; +2 dps to anything touching it"
+   },
+   "C": {
+    "id": "mirrorWall",
+    "cost": 70,
+    "effect": "beams that hit it bend 90 degrees like a Mirror Post"
+   }
+  }
+ },
+ "comboTowers": {
+  "note": "Built in-run by upgrading a tower on a mixed tile you have the colours for. Level = average of parent towers' meta levels (rounded down).",
+  "list": [
+   {
+    "id": "amberKiln",
+    "mix": [
+     "red",
+     "gold"
+    ],
+    "effect": "burn spreads on death",
+    "cost": 140
+   },
+   {
+    "id": "twilightLens",
+    "mix": [
+     "red",
+     "blue"
+    ],
+    "effect": "slow + damage over time",
+    "cost": 140
+   },
+   {
+    "id": "verdantLamp",
+    "mix": [
+     "blue",
+     "gold"
+    ],
+    "effect": "armor weaken",
+    "cost": 140
+   },
+   {
+    "id": "dawnheart",
+    "mix": [
+     "gold",
+     "red",
+     "blue"
+    ],
+    "effect": "reveal, bonus damage, boss stagger, enables Waking",
+    "cost": 260
+   }
+  ]
+ },
+ "mythicTowers": {
+  "note": "Paid with Glory in-run. Unlocked at House Renown 10. Level = floor(renown/2), max 15. Earned only.",
+  "list": [
+   {
+    "id": "dawnColossus",
+    "patron": "solenne",
+    "role": "walks the path, burns"
+   },
+   {
+    "id": "cinderDrake",
+    "patron": "vharak",
+    "role": "fire cones"
+   },
+   {
+    "id": "glassSphinx",
+    "patron": "ilyth",
+    "role": "bouncing beams"
+   },
+   {
+    "id": "elderTreant",
+    "patron": "bramm",
+    "role": "blocks path for 8 s"
+   },
+   {
+    "id": "starOracle",
+    "patron": "oruun",
+    "role": "marks: all towers +20% vs marked"
+   }
+  ]
+ },
+ "mainBase": {
+  "id": "villageLantern",
+  "note": "Only the hero and the main base fight without being a tower.",
+  "damage": {
+   "type": "linear",
+   "a": 8,
+   "b": 2,
+   "x0": 1,
+   "var": "lighthouseLevel"
+  },
+  "cooldown": 10,
+  "range": 2000,
+  "paints": false,
+  "versusHp": 50,
+  "heroShop": "the hero's in-run kit is bought here (heroes.json inRunUpgrades)"
+ },
+ "targeting": [
+  "first",
+  "last",
+  "close",
+  "strong",
+  "brightest",
+  "atHero"
+ ],
+ "newTowerCadence": "1 per month after launch; early access for gems, earnable by play after ~4 weeks",
+ "beamRule": "Gold, Red and Blue base towers (Beacon, Flare, Prism) are all beams that paint, so light mixing works from the first night."
+}

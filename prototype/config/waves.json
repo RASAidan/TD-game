@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "note": "Waves are built from a threat budget so maps only author a theme list. Hand-authored waves can override any wave by number.",
+  "formats": {
+    "standard": { "waves": 15, "bossWaves": [5, 10], "finalBoss": 15, "lightPicks": [3, 6, 9, 12], "firstBuildTicks": 600, "buildTicks": 300 },
+    "quick": { "waves": 8, "bossWaves": [4], "finalBoss": 8, "lightPicks": [2, 4, 6], "firstBuildTicks": 400, "buildTicks": 240 },
+    "versus": { "waves": 20, "bossWaves": [5, 10, 15], "finalBoss": 20, "lightPicks": [3, 6, 9, 12], "firstBuildTicks": 600, "buildTicks": 300, "overtimeFrom": 21 },
+    "siege": { "waves": 8, "bossWaves": [], "titanFromWave": 1, "lightPicks": [2, 4, 6], "buildTicks": 240 },
+    "raid": { "waves": 10, "bossWaves": [], "lightPicks": [], "buildTicks": 200, "note": "Attacker chooses the creatures; budget below is the attacker's send budget" },
+    "endless": { "waves": null, "bossEvery": 5, "lightPicksEvery": 3, "hpGrowthAfter15_bp": { "type": "exp", "a": 10000, "b": 1.15, "x0": 16 } }
+  },
+  "budget": {
+    "threatPerWave": { "type": "pow", "a": 2.2, "b": 1.2, "plus": 8, "round": 1, "note": "budget(w) = 8 + 2.2 * w^1.2 -> w1 10, w5 21, w10 43, w15 65" },
+    "tierMult_bp": 10000,
+    "note": "Tier scales HP (creatures.json), not count, so phones aren't flooded."
+  },
+  "composition": {
+    "wheel": ["mistling", "skitter", "shellback", "murkwing", "twinnie", "veiler"],
+    "rule": "Each wave leans to one type: 60% of budget on the theme creature, 40% on the earlier-unlocked mix. Theme shown one wave ahead.",
+    "introOrder": { "mistling": 1, "skitter": 2, "shellback": 3, "murkwing": 4, "twinnie": 6, "veiler": 7 },
+    "elitesFromWave": 11,
+    "spawnSpacingTicks": { "default": 12, "runner": 8, "armored": 20 },
+    "seeded": "composition RNG uses the night seed, so a seed always gives the same waves"
+  },
+  "difficultyBands": [
+    { "waves": [1, 4], "name": "teach", "rule": "one new thing per wave" },
+    { "waves": [5, 10], "name": "pressure", "rule": "mixed types, first boss" },
+    { "waves": [11, 15], "name": "test", "rule": "all types, elites, fog tide +1 extra on waves 13-15" }
+  ],
+  "tiers": {
+    "count": 10,
+    "unlockNext": "2 stars on the previous tier",
+    "recommendedTowerLevel": [1, 2, 3, 5, 6, 8, 9, 11, 12, 14],
+    "stars": { "1": "survive to dawn", "2": "lose 5 or fewer lives", "3": "lose no lives" }
+  },
+  "modifiers": {
+    "note": "Used by daily Quick Night (moon colour), events, Moonless Week and roguelike elites.",
+    "list": [
+      { "id": "redMoon", "rule": "all beams tinted red: red +20%, others -10%" },
+      { "id": "thickHush", "rule": "start density 3, tide +2 per wave" },
+      { "id": "swift", "rule": "creature speed +20%" },
+      { "id": "noInterest", "rule": "Lantern Oil off, keepers +50%" },
+      { "id": "moonless", "rule": "light radius -1 tile, Glow x2" },
+      { "id": "heroic", "rule": "hero damage +50%, tower damage -20%" },
+      { "id": "heroless", "rule": "no hero; start gold +100" }
+    ]
+  }
+}

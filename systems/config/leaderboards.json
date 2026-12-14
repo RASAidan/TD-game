@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "note": "v1 competitive layer (Aidan, 14 Dec 2026): leaderboards first; raids and ranked PvP later. Fair boards use normalized power, so money never decides them.",
+  "fairPower": {
+    "towers": "every tower in the board's pool at meta level 9 (lent, owned or not)",
+    "hero": "any released, ranked-allowed hero at rank 9 with the Ranked armory (items tier 3 temper 5), talents free",
+    "off": ["VIP effects", "run boosts", "consumables", "ad revives", "early-access towers and heroes until free", "Renown scaling (patron powers and Mythic towers at fixed level 10)"],
+    "youth": "same board, same rules; Youth players compete equally"
+  },
+  "boards": [
+    {
+      "id": "weeklyTrial",
+      "name": "Lantern Trial (weekly seeded night)",
+      "primary": true,
+      "power": "fair",
+      "unlock": { "lighthouse": 2 },
+      "setup": "one map, one seed, one moon modifier and one fixed 6-tower pool per week, same for everyone. Standard 15-wave night. Waves come from swarmRng with the shared seed.",
+      "attempts": "unlimited; best score counts",
+      "reset": "weekly, Monday 00:00 UTC",
+      "score": {
+        "formula": "wavesCleared*1000 + livesLeft*200 + perfectWaves*150 + floor(glowEarned/10) + bossKillBonus + max(0, parSeconds - seconds)*2",
+        "bossKillBonus": { "hollowbeast": 500, "duskLord": 1500 },
+        "parSeconds": "set per week from the 1x-speed wave timers; calling waves early beats par",
+        "loss": "a lost night still scores its waves cleared, lives = 0",
+        "maxTheoretical": "computed per week; any score above it is rejected",
+        "tieBreak": ["fewer seconds", "earlier submit time"]
+      },
+      "rewards": {
+        "bands_bp": { "top1": 100, "top5": 500, "top10": 1000, "top25": 2500, "top50": 5000 },
+        "perBand": {
+          "top1": { "gems": 100, "badge": "Lanternlord of the Week", "frame": true },
+          "top5": { "gems": 60, "badge": "Bright" },
+          "top10": { "gems": 40 },
+          "top25": { "gems": 25, "coins": 1000 },
+          "top50": { "coins": 800 },
+          "anyFinish": { "coins": 400, "seasonXp": 1000 }
+        },
+        "rule": "percentile bands, not ranks, so everyone has a reachable goal. Cosmetics + small gems only (max 100/week), never items."
+      },
+      "views": ["global", "friends", "House", "guild (when guilds ship)", "country"]
+    },
+    {
+      "id": "longNightFair",
+      "name": "The Long Night (endless, fair)",
+      "power": "fair",
+      "unlock": { "lighthouse": 3 },
+      "setup": "endless on the season's featured map; seed changes each season; fixed 8-tower pool",
+      "score": { "formula": "waveReached*1000 + livesLeft*50", "tieBreak": ["fewer seconds", "earlier submit time"] },
+      "reset": "per season (42 days)",
+      "rewards": "season badge by band; Hall of Lamps lists the top 10",
+      "hallOfLamps": true
+    },
+    {
+      "id": "longNightOpen",
+      "name": "The Long Night (open)",
+      "power": "own",
+      "unlock": { "lighthouse": 3 },
+      "setup": "same as fair, but your own towers, hero, items and boosts",
+      "score": { "formula": "waveReached*1000 + livesLeft*50" },
+      "reset": "per season",
+      "label": "Shown with an 'Open: your own power' tag. Not in Hall of Lamps.",
+      "rewards": "cosmetic title only",
+      "why": "lets collectors and payers show off without touching the fair boards"
+    },
+    {
+      "id": "seasonStandings",
+      "name": "Season standings",
+      "power": "fair",
+      "score": "sum of your best 4 weekly Trial percentiles converted to points: points = round(1000 * (1 - percentile)); max 4000",
+      "reset": "per season",
+      "rewards": "season title, banner charge, Hall of Lamps for the top 10"
+    },
+    {
+      "id": "houseCupBoard",
+      "name": "House Cup",
+      "note": "season.json houseCup; weekly Trial bands also add House Cup points (top1 30, top5 20, top10 15, top25 10, top50 5)"
+    }
+  ],
+  "verification": {
+    "submit": "seed + input log + claimed score",
+    "web": "server re-runs the sim headless; top 1,000 every week always verified before rewards; others 10% random sample + all suspicious (score > 95th percentile of the player's history + 30%)",
+    "roblox": "sim runs on the server, so scores are authoritative; still store input logs for replays",
+    "replays": "top 100 replays public; tap a name to watch",
+    "rateLimit": "max 1 submit per 60 s per player",
+    "bans": "mismatch = score removed; 2nd = board ban for the season"
+  },
+  "phase": "v1"
+}

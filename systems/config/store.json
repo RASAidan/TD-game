@@ -1,0 +1,194 @@
+{
+ "version": 1,
+ "rules": [
+  "No paid randomness anywhere (no loot boxes, no paid rerolls).",
+  "Real-money price beside every gem price.",
+  "Confirm every buy; 48 h refund for accidental buys.",
+  "Offers on progress moments only, never after a loss.",
+  "Youth mode: power items, boosts, early access and tier skips hidden; cosmetics and Youth pass only, with parent approval.",
+  "Nothing bought works in ranked or on fair leaderboards.",
+  "Stars, Renown, Glory, Invocations, guild tickets are never sold."
+ ],
+ "gemPacks": [
+  {
+   "id": "gemsS",
+   "usd": 1.99,
+   "gems": 200
+  },
+  {
+   "id": "gemsM",
+   "usd": 4.99,
+   "gems": 550
+  },
+  {
+   "id": "gemsL",
+   "usd": 19.99,
+   "gems": 2400,
+   "bestValue": "computed"
+  },
+  {
+   "id": "gemsXL",
+   "usd": 49.99,
+   "gems": 6500
+  }
+ ],
+ "coinPacks": [
+  {
+   "id": "coinsS",
+   "usd": 0.99,
+   "coins": 1500
+  },
+  {
+   "id": "coinsM",
+   "usd": 4.99,
+   "coins": 9000
+  },
+  {
+   "id": "coinsL",
+   "usd": 9.99,
+   "coins": 20000
+  }
+ ],
+ "fixed": [
+  {
+   "id": "starter",
+   "usd": 1.99,
+   "once": true,
+   "contents": {
+    "coins": 3000,
+    "gems": 200,
+    "wildEmbers": 40
+   },
+   "showAfter": "first night won + D2"
+  },
+  {
+   "id": "towerShardBundle",
+   "usd": 2.99,
+   "contents": {
+    "towerShards": 60
+   },
+   "target": "chosen tower",
+   "limit": "1 per tower per day"
+  },
+  {
+   "id": "heroSigilBundle",
+   "usd": 2.99,
+   "contents": {
+    "heroSigils": 40
+   },
+   "target": "chosen hero",
+   "limit": "1 per hero per day"
+  },
+  {
+   "id": "earlyTower",
+   "usd": 4.99,
+   "gems": 500,
+   "rule": "new tower now; earnable by play after ~4 weeks"
+  },
+  {
+   "id": "earlyHero",
+   "usd": 7.99,
+   "gems": 800,
+   "rule": "season or starter hero now; always earnable"
+  },
+  {
+   "id": "fourthBuilder",
+   "gems": 1000,
+   "rule": "before Lighthouse 8 only"
+  },
+  {
+   "id": "vip",
+   "usd": 4.99,
+   "period": "month",
+   "contents": {
+    "nightCoins_bp": 15000,
+    "ads": "off",
+    "extraRunPick": 1,
+    "dailyGems": 20,
+    "raidTicketsExtra": 1
+   }
+  },
+  {
+   "id": "battlePass",
+   "usd": 4.99,
+   "period": "season"
+  },
+  {
+   "id": "heroItemBundle",
+   "usd": 4.99,
+   "contents": "one chosen hero item at your max tier",
+   "limit": "1 per day"
+  },
+  {
+   "id": "temperPack",
+   "usd": 2.99,
+   "limit": "1 per day"
+  }
+ ],
+ "runBoosts": {
+  "note": "Gems, adult only, PvE own-power modes only, max 1 of each per night",
+  "list": [
+   {
+    "id": "extraGold",
+    "gems": 20,
+    "effect": "+100 start gold"
+   },
+   {
+    "id": "extraLives",
+    "gems": 20,
+    "effect": "+5 lives"
+   },
+   {
+    "id": "fourPick",
+    "gems": 30,
+    "effect": "run upgrade picks show 4 cards (no reroll)"
+   }
+  ]
+ },
+ "ads": {
+  "rewardedOnly": true,
+  "adultOnly": true,
+  "uses": [
+   "revive +5 lives once per night",
+   "2x night coins (5/day)",
+   "second reroll per run",
+   "Oil Press instant collect (3/day)"
+  ]
+ },
+ "paidEdge": {
+  "principle": "Money buys time and convenience, capped by Lighthouse gates that need stars. Target: free player time-to-progress <= 1.5x a VIP+pass player. Whales hit the Lighthouse cap sooner but can't pass it.",
+  "levers": [
+   {
+    "lever": "Hero inventory (main lever): item bundles, craft skips, temper packs, early relics",
+    "speeds": "hero items and temper",
+    "bound": "tier cap ceil(LH/2), temper cap = LH, 1 bundle per day; every item earnable"
+   },
+   {
+    "lever": "Coins, shards, sigils",
+    "speeds": "tower levels, hero ranks",
+    "bound": "maxTowerLevel = Lighthouse + 5; daily bundle limits"
+   },
+   {
+    "lever": "Gem timer skips",
+    "speeds": "village, workshop, gear",
+    "bound": "needs stars for Lighthouse"
+   },
+   {
+    "lever": "VIP",
+    "speeds": "+50% night coins, extra pick, 1 raid ticket",
+    "bound": "no effect in ranked or fair boards"
+   },
+   {
+    "lever": "Early access",
+    "speeds": "new tower or hero ~4 weeks early",
+    "bound": "not in ranked pool until free"
+   },
+   {
+    "lever": "Run boosts",
+    "speeds": "PvE nights",
+    "bound": "1 each per night, not in raids/ranked/boards"
+   }
+  ],
+  "kpi": "free vs payer time-to-Lighthouse-N; alert if > 1.5x for any N"
+ }
+}

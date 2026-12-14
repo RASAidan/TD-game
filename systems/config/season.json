@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "season": { "lengthDays": 42, "note": "6-week 'Nights' (story seasons). Each has a House spotlight, new tower or hero, pass, lore chapter." },
+  "battlePass": {
+    "tiers": 50,
+    "xpPerTier": 1000,
+    "endowedStartXp": 200,
+    "tracks": {
+      "free": { "every": "tier", "contents": "coins, wild embers, hero sigils, gems (total 150), 2 cosmetics, season hero at tier 40" },
+      "premium": { "priceUsd": 4.99, "contents": "coins x2 of free, wild embers, tier-skip-free cosmetics, 450 gems total, exclusive skins, season hero at tier 1" },
+      "premiumYouth": { "priceUsd": 4.99, "contents": "cosmetics only (skins, banners, decorations, emotes). No coins, shards, gems or early heroes.", "needsParent": true }
+    },
+    "tierSkipGems": 150,
+    "tierSkipAdultOnly": true,
+    "xpSources": {
+      "nightWin": 100, "perStar": 20, "quickNight": 300, "pilgrimageNode": 60, "raidAttack": 200, "fogSendingWin": 300, "fogSendingLoss": 150,
+      "dailyQuest": 300, "weeklyQuest": 1500, "weeklyQuestsCount": 5, "guildSiegeTicket": 100
+    },
+    "pacingCheck": "Engaged free player (3 dailies + 4 nights/day + 5 weeklies/week): ~1,460 XP/day + 7,500/week = ~106k per season, so 50 tiers (49.8k) by about day 20. Casual (2 dailies + 2 nights/day, 2 weeklies/week): ~870/day + 3,000/week = ~55k, finishes near the end of week 6. Good: the pass is finishable free-to-play-time, not too fast.",
+    "vipBonus_bp": 0,
+    "note": "Season XP has no paid boosters, so the pass is a time-spent track. Payers just get more per tier."
+  },
+  "houseCup": {
+    "sources": { "star": 1, "quickNight": 15, "houseQuest": 10, "siegeTicket": 5, "raidStar": 2, "rankedWin": 5 },
+    "normalize": "House score = total / sqrt(active members of House), so a big House doesn't win by size",
+    "reward": "winning House: title screen tint and banner next season, a decoration for every member"
+  },
+  "quests": {
+    "daily": { "count": 3, "pool": ["win 2 nights", "earn 300 Glow", "wake 3 creatures", "use your hero ultimate 3 times", "make 5 combo tiles", "attack a raid", "play a Quick Night"] },
+    "weekly": { "count": 5, "pool": ["3-star 3 nights", "clear a Pilgrimage act", "use 7 siege tickets", "win 3 Fog Sending", "reach wave 25 in the Long Night"] },
+    "house": { "count": "houseHall table", "pool": "House-flavoured versions, e.g. Brannock: 'deal 5,000 red damage'" },
+    "rerollFree": 1
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "rules": {
+    "perNight": 1,
+    "starterFree": "the starter hero of the House the Kindling picks",
+    "fightsWithoutTower": true,
+    "control": {
+      "move": "tap a tile; hero walks there on its own grid path (A* on walkable tiles, ignores the creature flow field)",
+      "autoAttack": "nearest creature in range using the hero's target mode",
+      "active": "1 active ability, tap button then aim",
+      "ultimate": "charges from damage the hero deals; tap when full",
+      "idle": "after 3 s with no order, the hero returns to its Post tile"
+    },
+    "blocking": "melee heroes stop up to `blocks` ground creatures; blocked creatures attack the hero. Flyers are never blocked.",
+    "lightAura": {
+      "radius": 1500,
+      "lightLevel": 1,
+      "paintsHouseColor": true,
+      "burnsFog": true,
+      "herding": "creatures within aura radius + 1 tile get local steering away from the hero, scaled by their fear. The flow field is NOT recomputed for the hero (too costly every move).",
+      "note": "The hero is a walking light. Its House colour mixes with beams, so a gold hero under a red beam makes Amber tiles."
+    },
+    "fog": { "damageTakenPerDensity_bp": 0, "auraBurnsDensityEveryTicks": 40, "note": "Fog shields creatures, not the hero. Standing in fog is how heroes farm Glow." },
+    "downed": {
+      "when": "hp <= 0",
+      "costsLives": false,
+      "respawnTicks": { "type": "linear", "a": 200, "b": 20, "x0": 1, "var": "heroRunLevel", "max": 400, "note": "10 s at level 1, 19 s at level 10" },
+      "respawnAt": "village lantern",
+      "ultimateCharge": "kept"
+    },
+    "regen": { "outOfCombatTicks": 60, "hpPerSecond_bp": 300 }
+  },
+  "inRunLevel": {
+    "max": 10,
+    "xpPerThreatKilledNearby": 1,
+    "nearbyRadius": 3000,
+    "xpToLevel": { "type": "linear", "a": 6, "b": 4, "x0": 2, "note": "XP to reach level x" },
+    "statPerLevel_bp": 800,
+    "abilityRankAt": [3, 6, 9]
+  },
+  "metaRank": {
+    "min": 1,
+    "max": 15,
+    "maxByLighthouse": "lighthouseLevel + 5",
+    "statMult_bp": { "type": "linear", "a": 10000, "b": 500, "x0": 1, "note": "+5% hp and damage per rank, R15 = 1.7x" },
+    "talentPicksAt": [5, 10, 15],
+    "upgradeCost": {
+      "coins": { "type": "exp", "a": 80, "b": 1.5, "x0": 2, "round": 5 },
+      "sigils": { "type": "exp", "a": 5, "b": 1.4, "x0": 2, "round": 1 },
+      "timerSeconds": { "type": "exp", "a": 180, "b": 1.7, "x0": 2, "round": 60, "max": 86400 }
+    }
+  },
+  "gear": {
+    "slots": ["weapon", "charm", "lantern"],
+    "tiers": 5,
+    "maxTierByLighthouse": "ceil(lighthouseLevel / 2)",
+    "random": false,
+    "craftCost": {
+      "bossRelics": [1, 2, 4, 7, 12],
+      "coins": [500, 1500, 4000, 10000, 25000],
+      "timerSeconds": [3600, 14400, 28800, 57600, 86400]
+    },
+    "items": [
+      { "id": "keeperSpear", "slot": "weapon", "perTier": { "damage_bp": 400 } },
+      { "id": "emberBlade", "slot": "weapon", "perTier": { "damage_bp": 250, "burnDps": 2 } },
+      { "id": "lensBow", "slot": "weapon", "perTier": { "damage_bp": 250, "rangeAdd": 150 } },
+      { "id": "mossCharm", "slot": "charm", "perTier": { "hp_bp": 500 } },
+      { "id": "starCharm", "slot": "charm", "perTier": { "ultChargeSpeed_bp": 400 } },
+      { "id": "wardCharm", "slot": "charm", "perTier": { "respawnFaster_bp": 600 } },
+      { "id": "brassLantern", "slot": "lantern", "perTier": { "auraRadiusAdd": 150 } },
+      { "id": "glowLantern", "slot": "lantern", "perTier": { "glowFromAura_bp": 500 } },
+      { "id": "houseLantern", "slot": "lantern", "perTier": { "houseColorDamage_bp": 300 } }
+    ],
+    "setBonus": "3 items of the same tier: +1 block (melee) or +1 pierce (ranged). Cosmetic glow at tier 5."
+  },
+  "unlocks": {
+    "otherStarters": { "sigils": 60, "orRenown": { "house": "theirHouse", "level": 5 }, "earlyGems": 800, "note": "Any one of: 60 of that hero's sigils (from that House's quests), or House Renown 5 with their House. Gems only skip the wait, never the only path." },
+    "neutral": {
+      "sable": "Act 2 story (Region 3 clear)",
+      "tobble": "Workshop level 6",
+      "maren": "Act 1 finale (Region 1 Dusk Lord)"
+    },
+    "seasonHero": "Battle pass free track tier 40 OR early access for gems in week 1; always earnable within the season"
+  },
+  "bond": {
+    "rule": "If your night's patron is your hero's Old Light: +10% hero damage and Invocation charges 15% faster.",
+    "bonus_bp": { "heroDamage": 1000, "invocationCharge": 1500 }
+  },
+  "ranked": {
+    "metaRank": 9,
+    "gear": "Ranked kit: tier 3 of the hero's default set",
+    "talents": "free choice (options, not power)",
+    "pool": "every hero released and earnable for 4+ weeks, lent to all players at Lighthouse 5+"
+  },
+  "raidDefense": {
+    "mode": "AI guard: stands on a Post tile the defender sets, leash 3 tiles, uses active when 3+ creatures are in range, ultimate on first boss or at 50% lantern HP"
+  },
+  "heroes": [
+    {
+      "id": "aric", "name": "Aric Dawnmantle", "house": "aldervane", "light": "solenne", "color": "gold", "starter": true,
+      "role": "tank", "attack": "melee", "hp": 600, "damage": 18, "cooldown": 16, "range": 800, "blocks": 3, "speed": 45,
+      "passive": { "id": "oathbound", "text": "Creatures Aric blocks take +15% from gold light." },
+      "active": { "id": "sunshield", "cooldownTicks": 360, "text": "Raise shield: creatures within 2 tiles are blinded 3 s (stop moving, deal no damage)." },
+      "ultimate": { "id": "dawnstand", "chargeDamage": 1500, "text": "Plant the spear: light level 3 in a 2.5-tile circle for 6 s, painted gold. Creatures inside take +25% damage." },
+      "talents": [["wider shield (+0.5 tile)", "shield heals 10% hp"], ["block +1", "blind lasts +1 s"], ["Dawnstand moves with Aric", "Dawnstand wakes creatures below 15%"]]
+    },
+    {
+      "id": "brenna", "name": "Brenna Ashgrip", "house": "brannock", "light": "vharak", "color": "red", "starter": true,
+      "role": "bruiser", "attack": "melee", "hp": 450, "damage": 30, "cooldown": 20, "range": 900, "blocks": 2, "speed": 50, "armorShred": 3, "splashRadius": 600,
+      "passive": { "id": "forgeFists", "text": "Each hit removes 3 armor for 5 s (stacks to 9)." },
+      "active": { "id": "anvilDrop", "cooldownTicks": 300, "text": "Leap to a tile within 4 tiles: 120 damage in 1 tile, removes all armor for 5 s." },
+      "ultimate": { "id": "fogforge", "chargeDamage": 1800, "text": "The ground burns in a 2-tile circle for 6 s, painted red: 30 dps, burns fog 2x faster." },
+      "talents": [["leap range +2", "leap stuns 1 s"], ["splash +0.3 tile", "+20% damage vs bosses"], ["Fogforge follows Brenna", "Fogforge gives double Glow"]]
+    },
+    {
+      "id": "quill", "name": "Quill Vantry", "house": "vantry", "light": "ilyth", "color": "blue", "starter": true,
+      "role": "marksman", "attack": "ranged", "hp": 280, "damage": 22, "cooldown": 18, "range": 5000, "blocks": 0, "speed": 55, "pierce": 2,
+      "passive": { "id": "clearSight", "text": "+1 tile range while standing on a lit tile." },
+      "active": { "id": "frostVolley", "cooldownTicks": 280, "text": "Cone of 6 arrows: 25 damage each, slow 40% for 2 s." },
+      "ultimate": { "id": "stillShot", "chargeDamage": 1600, "text": "One arrow across the whole map in a line: freezes creatures hit for 3 s, paints the line blue." },
+      "talents": [["pierce +1", "first hit on a creature crits x2"], ["volley 8 arrows", "slow 55%"], ["Still Shot twice (half charge)", "frozen creatures take +30%"]]
+    },
+    {
+      "id": "mossa", "name": "Old Mossa", "house": "thornwood", "light": "bramm", "color": "green", "starter": true,
+      "role": "support", "attack": "ranged", "hp": 350, "damage": 10, "cooldown": 14, "range": 3000, "blocks": 1, "speed": 40,
+      "passive": { "id": "gardener", "text": "Fog burned inside her aura gives +20% Glow." },
+      "active": { "id": "rootbind", "cooldownTicks": 300, "text": "Roots creatures in a 1.5-tile circle for 2.5 s." },
+      "ultimate": { "id": "glowgarden", "chargeDamage": 900, "text": "Restore 2 lives (max 4 per night) and grow moss on 6 tiles: permanent light level 1, painted green." },
+      "talents": [["root +1 s", "roots also deal 15 dps"], ["aura +0.5 tile", "badger mount: +30% speed"], ["Glowgarden restores 3 lives", "moss tiles also slow 15%"]]
+    },
+    {
+      "id": "ves", "name": "Ves Elsmere", "house": "elsmere", "light": "oruun", "color": "violet", "starter": true,
+      "role": "caster", "attack": "ranged", "hp": 260, "damage": 16, "cooldown": 16, "range": 4000, "blocks": 0, "speed": 50,
+      "passive": { "id": "starsight", "text": "Her hits mark creatures: marked take +15% from all sources for 3 s." },
+      "active": { "id": "starmark", "cooldownTicks": 320, "text": "Mark the 5 strongest creatures in range: +25% damage taken for 6 s." },
+      "ultimate": { "id": "smallStarfall", "chargeDamage": 1500, "text": "5 meteors on marked creatures, 90 damage each; on a boss, strips 25% of its shield." },
+      "talents": [["mark +2 s", "marks spread on death"], ["Starmark 7 targets", "Starmark reveals hidden"], ["Starfall 7 meteors", "meteors leave violet tiles for 4 s"]]
+    },
+    {
+      "id": "sable", "name": "Sable", "house": null, "light": null, "color": "none", "starter": false,
+      "role": "assassin", "attack": "melee", "hp": 320, "damage": 26, "cooldown": 14, "range": 800, "blocks": 1, "speed": 60,
+      "passive": { "id": "fogwalker", "text": "Unseen in density 2+: creatures ignore her. Double damage vs Veilers." },
+      "active": { "id": "mirrorStep", "cooldownTicks": 240, "text": "Blink to a creature within 4 tiles and strike for 3x damage." },
+      "ultimate": { "id": "shadowDrill", "chargeDamage": 1400, "text": "Reveal all hidden creatures for 8 s and make them take +30%." }
+    },
+    {
+      "id": "tobble", "name": "Tobble Brasswick", "house": null, "light": null, "color": "none", "starter": false,
+      "role": "engineer", "attack": "ranged", "hp": 380, "damage": 12, "cooldown": 12, "range": 2500, "blocks": 1, "speed": 40,
+      "passive": { "id": "tinkerer", "text": "Towers within 2 tiles get +10% attack speed." },
+      "active": { "id": "pocketTurret", "cooldownTicks": 400, "text": "Builds a temporary tower (a Beacon at your Beacon's level) for 20 s. It is a tower, so it follows tower rules." },
+      "ultimate": { "id": "overclock", "chargeDamage": 1200, "text": "All towers within 3 tiles: +40% attack speed for 6 s." }
+    },
+    {
+      "id": "maren", "name": "Warden Maren Gale", "house": null, "light": null, "color": "gold", "starter": false,
+      "role": "guardian", "attack": "melee", "hp": 800, "damage": 20, "cooldown": 16, "range": 800, "blocks": 4, "speed": 35, "leashFromGate": 3000,
+      "passive": { "id": "holdTheGate", "text": "Cannot go more than 3 tiles from the village lantern. Each leak she stands next to costs 1 fewer life (min 0)." },
+      "active": { "id": "lastLantern", "cooldownTicks": 400, "text": "Light level 2 around the gate for 6 s; creatures there are slowed 50%." },
+      "ultimate": { "id": "vowOfTheWick", "chargeDamage": 1600, "text": "For 5 s no creature can leak; they pile up at the gate and take damage." }
+    }
+  ]
+}

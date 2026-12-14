@@ -1,0 +1,1511 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Lanternfall: maps and enemies mockups</title>
+<style>
+:root{--ink:#1A1226;--parch:#FFF3DC;--night:#22284A;--fog:#0E1630;--glow:#BFD4FF;--gold:#FFD35C}
+*{box-sizing:border-box}body{margin:0;background:#141a33;color:#FFF8E6;font:15px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:24px 32px;background:linear-gradient(#0E1630,#22284A)}h1{margin:0;font-size:28px}h2{margin:32px 32px 8px;font-size:22px}
+.sub{opacity:.75;margin-top:4px}nav a{color:var(--gold);margin-right:16px}
+.wrap{padding:0 32px 40px}.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:20px}
+.card{background:#1F2D57;border:3px solid var(--ink);border-radius:16px;padding:14px;box-shadow:0 4px 0 var(--ink)}
+.card h3{margin:0 0 2px;font-size:18px}.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:700;color:var(--ink);margin-right:6px}
+canvas{width:100%;border-radius:10px;border:2px solid var(--ink);display:block;margin:8px 0;image-rendering:pixelated}
+.small{font-size:13px;opacity:.85}.legend{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;margin:8px 32px}
+.legend span i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:4px;vertical-align:-2px;border:1px solid #0006}
+.enemies{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.en{background:#1F2D57;border:3px solid var(--ink);border-radius:14px;padding:10px;display:flex;gap:10px}
+.en .pics{display:flex;flex-direction:column;gap:6px;align-items:center}.en svg{background:#2a3a6e;border-radius:10px}
+.en .ink{background:var(--parch)}.en h4{margin:0;font-size:15px}.en p{margin:3px 0;font-size:12.5px}
+.reg{font-size:11px;font-weight:700;color:var(--gold)}
+.boss{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.boss .card p{margin:4px 0;font-size:13px}.aff{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.aff div{background:#2a1e3e;border:2px solid var(--ink);border-radius:10px;padding:8px;font-size:12.5px}
+.inktest{display:flex;flex-wrap:wrap;gap:10px;background:var(--parch);padding:14px;border-radius:14px;border:3px solid var(--ink)}
+.inktest figure{margin:0;text-align:center;color:var(--ink);font-size:11px;width:64px}
+</style></head><body>
+<header><h1>Lanternfall: maps and enemies (draft 1)</h1><div class="sub">Rendered straight from <code>config/maps.json</code>, <code>regions.json</code> and <code>creatures-v3.json</code>. Arrows show the route from each gate; dashed tiles are moving lanes.</div>
+<nav><a href="#maps">Maps</a><a href="#ink">Silhouette test</a><a href="#roster">Roster</a><a href="#affixes">Affixes & elites</a><a href="#bosses">Bosses</a></nav></header>
+<h2 id="maps">Signature map per region</h2>
+<div class="legend" id="legend"></div>
+<div class="wrap"><div class="maps" id="maps-grid"></div></div>
+<h2 id="ink">Silhouette test (48 px, solid ink)</h2>
+<div class="wrap"><div class="inktest" id="ink-grid"></div><p class="small">Rule: every creature must be identifiable from this row alone.</p></div>
+<h2 id="roster">Roster</h2><div class="wrap"><div class="enemies" id="en-grid"></div></div>
+<h2 id="affixes">Affixes (new) and elites</h2><div class="wrap"><div class="aff" id="aff-grid"></div><p class="small" id="crowned"></p></div>
+<h2 id="bosses">Hollowbeasts and Dusk Lords</h2><div class="wrap"><div class="boss" id="boss-grid"></div></div>
+<script>
+const MAPS={
+ "version": 1,
+ "note": "Signature map per region. Grid format extends the prototype/Roblox map legend (S . # ~ E stay the same), so old parsers read new maps if they treat unknown letters as rock.",
+ "legend": {
+  "#": {
+   "name": "ground",
+   "build": true,
+   "walk": false,
+   "hero": true,
+   "beam": "pass"
+  },
+  ".": {
+   "name": "path",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass"
+  },
+  "S": {
+   "name": "spawn",
+   "build": false,
+   "walk": true,
+   "hero": false,
+   "beam": "pass",
+   "note": "several allowed; numbered left-to-right, top-to-bottom"
+  },
+  "E": {
+   "name": "exit / village gate",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass"
+  },
+  "~": {
+   "name": "rock",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "block"
+  },
+  "L": {
+   "name": "landmark",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "block",
+   "note": "big set-piece art; see map.landmark"
+  },
+  "w": {
+   "name": "water",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "shine",
+   "note": "beams crossing water light it +1 level and continue; Glimmerkoi swim here"
+  },
+  "=": {
+   "name": "boardwalk / bridge",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass",
+   "note": "path over water; can be part of a moving lane"
+  },
+  "m": {
+   "name": "mirror",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "bend90",
+   "note": "fixed map mirror; the hero can rotate it 90 deg in the build phase"
+  },
+  "x": {
+   "name": "crystal",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "split",
+   "note": "splits a beam into two at +-45 deg, each 60% damage"
+  },
+  "c": {
+   "name": "chasm",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "pass",
+   "note": "ground creatures and the hero can't cross; beams and flyers can"
+  },
+  "f": {
+   "name": "fog well",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "refills fog to density 3 in radius 2 each wave; cap it with light (see terrain.json)"
+  },
+  "h": {
+   "name": "shrine",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "hero-activated; effect per region"
+  },
+  "t": {
+   "name": "emberwood tree",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "ignite",
+   "note": "red/amber beam ignites it into a light source that burns out"
+  },
+  "b": {
+   "name": "bell",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "ring",
+   "note": "rings when hit by a beam or the hero: slow pulse"
+  },
+  "i": {
+   "name": "ice path",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass",
+   "note": "ground creatures +40% speed; red/amber light melts it to slush (-25% speed) for the wave"
+  },
+  "l": {
+   "name": "ruined lamp",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "repair for gold into a fixed gold light"
+  },
+  "g": {
+   "name": "moving-lane tile",
+   "build": false,
+   "walk": "scheduled",
+   "hero": "scheduled",
+   "beam": "pass",
+   "note": "walkable only while its lane is open; schedule in map.movingLanes"
+  },
+  "a": {
+   "name": "ash clearing",
+   "build": true,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "appears where a tree burned out; buildable, +10% range for towers on it"
+  }
+ },
+ "maps": [
+  {
+   "id": "hollow-hills-3",
+   "region": 1,
+   "name": "Standing Stones",
+   "landmark": "Barrow Hill: a grassy mound ringed by three Aurelan standing stones carved with sun-whales",
+   "gimmick": "Two equal routes around Barrow Hill. Shrines (standing stones) light up while the hero stands on one; light herds creatures onto the other route. Teaches herding.",
+   "rows": [
+    "##############~#######~#",
+    "#~######################",
+    "####.................###",
+    "####.................###",
+    "####..#####h#######..###",
+    "####..##LLLLLLLL###..###",
+    "S.....##LLLLLLLLh##....E",
+    "####.###LLLLLLLL###.####",
+    "####.#######h######.####",
+    "##~#.##############.####",
+    "####................####",
+    "########################",
+    "~########~#############~"
+   ],
+   "movingLanes": [],
+   "shrine": {
+    "id": "standingStone",
+    "effect": "while the hero stands on it 40 ticks+, it lights radius 2 at level 2 (gold); 2 lit stones at once = Old Song: towers +10% damage"
+   },
+   "waveThemes": [
+    "mistling",
+    "skitter",
+    "shellback",
+    "murkwing",
+    "wickthief"
+   ],
+   "hollowbeast": "oldCragmaw",
+   "starChallenge": "Win with creatures never using the north route after wave 5",
+   "width": 24,
+   "height": 13,
+   "spawns": [
+    [
+     0,
+     6
+    ]
+   ],
+   "exit": [
+    23,
+    6
+   ]
+  },
+  {
+   "id": "glasswater-marsh-5",
+   "region": 2,
+   "name": "Reedmother's Mere",
+   "landmark": "A drowned stilt-village in the mere's centre; Nerissa's reed throne rises from it in the boss wave",
+   "gimmick": "Two lift-boardwalks cross the mere. In each build phase the hero can raise or lower one (free); raised = closed. Beams over water make it shine (+1 light) so Glimmerkoi surface. Reed-mirrors bend beams across the water.",
+   "rows": [
+    "########################~#",
+    "##########################",
+    "S.....................####",
+    "#####.wwwwwwwwwwwwww#.####",
+    "#####.wwwfwwwwwwwmww#.####",
+    "#####.ggggggggggggggg.####",
+    "#####.wwwwwwfLwwwwww#.####",
+    "#####.wwmwwwwwwwwwww.....E",
+    "#####.gggggggggggggg.#####",
+    "~####.wwwwwwwwwwfwww.#####",
+    "#####.wwwwwwwwwwwwww.#####",
+    "#####................#####",
+    "##########################",
+    "##~#######################"
+   ],
+   "movingLanes": [
+    {
+     "id": "northWalk",
+     "tiles": "row 5, x 6-20",
+     "control": "player",
+     "default": "open"
+    },
+    {
+     "id": "southWalk",
+     "tiles": "row 8, x 6-19",
+     "control": "player",
+     "default": "closed",
+     "rule": "at least the shore route is always open"
+    }
+   ],
+   "waveThemes": [
+    "mistling",
+    "glimmerkoi",
+    "reedwraith",
+    "twinnie",
+    "lullmother"
+   ],
+   "hollowbeast": "oldGulp",
+   "duskLord": "nerissa",
+   "starChallenge": "Never raise a boardwalk during a wave",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     2
+    ]
+   ],
+   "exit": [
+    25,
+    7
+   ]
+  },
+  {
+   "id": "cinderpine-woods-2",
+   "region": 3,
+   "name": "The Kindling Grove",
+   "landmark": "The Old Charcoal Kiln, a huge mossy brick dome in the SW corner, smoking gently",
+   "gimmick": "Rows of emberwood trees line a 2-wide switchback. A red or amber beam ignites a tree: light level 2, radius 1.5, for 2 waves, then it burns out into an ash clearing (new build spot, +10% range). Burning trees smoke: beams through a smoke tile lose 30%. Hollow-stump fog wells sit in the middle of each row.",
+   "rows": [
+    "########################",
+    "S.....................##",
+    "S.....................##",
+    "#t##t##t##t#ft##t##t..t#",
+    "####################..##",
+    "###...................##",
+    "###..................###",
+    "##t..t##t##tf#t##t##t#tt",
+    "###..###################",
+    "###....................#",
+    "###....................#",
+    "LL###################..E",
+    "LL########t#####t####..~"
+   ],
+   "movingLanes": [],
+   "waveThemes": [
+    "skitter",
+    "ashgrub",
+    "smoulderkin",
+    "gnawler",
+    "veiler"
+   ],
+   "hollowbeast": "sootmother",
+   "starChallenge": "Burn every tree before wave 12",
+   "width": 24,
+   "height": 13,
+   "spawns": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     2
+    ]
+   ],
+   "exit": [
+    23,
+    11
+   ]
+  },
+  {
+   "id": "frostbell-peaks-4",
+   "region": 4,
+   "name": "Bellwalk Pass",
+   "landmark": "The Grandsire Bell, a cracked bronze bell the size of a house, hung in the gate arch",
+   "gimmick": "An icy switchback road; chasms separate the switchbacks, so towers on a ledge hit two lanes while creatures must walk the whole way. Bells at the bends ring when a beam or the hero hits them (40% slow, r2, 10 s cooldown). Red or amber light melts ice to slush. The Avalanche Chute (moving lane) opens at wave 8 and closes at wave 12, shown a wave ahead.",
+   "rows": [
+    "#######################~",
+    "S...iiiiiiiiiiiiiiiiii##",
+    "############g########i##",
+    "####ccccccccgccccccc#ib#",
+    "~###########g########i##",
+    "##iiiiiiiiiiiiiiiiiiii##",
+    "##i#####################",
+    "#bi#cccccccccccccccc####",
+    "##i####################~",
+    "##iiiiiiiiiiiiiiiiiiii##",
+    "##########b###b######ib#",
+    "#####################i##",
+    "LLLL###############....E",
+    "LLLL####################"
+   ],
+   "movingLanes": [
+    {
+     "id": "avalancheChute",
+     "tiles": "column 12, y 2-4",
+     "control": "schedule",
+     "openWaves": [
+      8,
+      9,
+      10,
+      11
+     ],
+     "telegraph": "cracks and falling snow one wave ahead"
+    }
+   ],
+   "waveThemes": [
+    "skitter",
+    "rimeskater",
+    "bellhusher",
+    "shellback",
+    "bulwark"
+   ],
+   "hollowbeast": "whitehorn",
+   "starChallenge": "Ring every bell in one wave",
+   "width": 24,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     1
+    ]
+   ],
+   "exit": [
+    23,
+    12
+   ]
+  },
+  {
+   "id": "sunken-aurelan-1",
+   "region": 5,
+   "name": "The Drowned Causeway",
+   "landmark": "The toppled statue of Castor the Gilded lying across the central island, its lantern hand still raised",
+   "gimmick": "The tide rises on even waves and floods the low causeways (moving lanes), so creatures take the long high roads; on odd waves the short causeways open. Ruined Aurelan lamps on the island can be repaired (40 gold) into fixed gold lights that herd and burn fog. Gilded mirrors at the corners bend beams onto the causeways.",
+   "rows": [
+    "##########################",
+    "S........................#",
+    "#g######################.#",
+    "wgwmwwwwwwwwwwwwwwwwwwww.w",
+    "wggggggggggggggggggggggg.w",
+    "www####################g.w",
+    "www###l####LlLL###l####w.E",
+    "www######l#LLLLl#######w..",
+    "www####################g.w",
+    "wggggggggggggggggggggggg.w",
+    "wgwwwwwwwwwwwwwwwwwwwwmw.w",
+    "#g######################.#",
+    "S........................#",
+    "##########################"
+   ],
+   "movingLanes": [
+    {
+     "id": "tideNorth",
+     "tiles": "causeway y=4",
+     "control": "schedule",
+     "openWaves": "odd",
+     "telegraph": "water line marks on the pillars"
+    },
+    {
+     "id": "tideSouth",
+     "tiles": "causeway y=9",
+     "control": "schedule",
+     "openWaves": "odd"
+    }
+   ],
+   "waveThemes": [
+    "shellback",
+    "gildling",
+    "lampwight",
+    "slipshade",
+    "hushmender"
+   ],
+   "hollowbeast": "tollshell",
+   "starChallenge": "Repair all 6 lamps",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     12
+    ]
+   ],
+   "exit": [
+    25,
+    6
+   ]
+  },
+  {
+   "id": "starfall-crater-3",
+   "region": 6,
+   "name": "The Splintered Bowl",
+   "landmark": "The Starfall Observatory on the crater rim; the Beacon you defend sits on the crater's central island",
+   "gimmick": "The village is in the middle: four rim gates spiral inward and cross a fissure ring (chasm) only by two stone necks. Crystals split beams in two. Every 5th wave a falling star lands on a marked tile (shown a wave ahead) and becomes a new crystal, or crushes a tower there if you leave it.",
+   "rows": [
+    "~~~~~~~~####S####~~~~~~~~",
+    "~~~~~#######.#######~~~~~",
+    "~~~#########.#########~~~",
+    "~~###........##########~~",
+    "~####.######.##x########~",
+    "~####.#xcccc.cccc#######~",
+    "#####.##cc#..##cc####f###",
+    "S.....##cc##E##cc##.....S",
+    "###f####cc##..#cc##.#####",
+    "~#######cccc.ccccx#.####~",
+    "~########x##.######.####~",
+    "~~##########........###~~",
+    "~~~#########.#########~~~",
+    "~~~~~#######.#######~~~~~",
+    "~~~~~~~~####S####~~~~~~~~"
+   ],
+   "movingLanes": [],
+   "events": [
+    {
+     "id": "starfall",
+     "everyWaves": 5,
+     "effect": "marked buildable tile becomes a crystal; a tower on it is returned to hand at full value"
+    }
+   ],
+   "waveThemes": [
+    "murkwing",
+    "prismite",
+    "starlingEcho",
+    "slipshade",
+    "sootflock"
+   ],
+   "hollowbeast": "gloamcarapace",
+   "starChallenge": "Kill 30 creatures with split beams",
+   "width": 25,
+   "height": 15,
+   "spawns": [
+    [
+     12,
+     0
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     24,
+     7
+    ],
+    [
+     12,
+     14
+    ]
+   ],
+   "exit": [
+    12,
+    7
+   ]
+  },
+  {
+   "id": "hushlands-1",
+   "region": 7,
+   "name": "The Drift",
+   "landmark": "Morrow's sunken eye glows far below the fog sea, pulsing like a slow heartbeat",
+   "gimmick": "Islands of rock in an open fog sea. The straight Drift Lane always exists; two looping drift lanes (moving lanes) open and close each wave on the seeded schedule, shown a wave ahead, so your kill zones must be rebuilt as the fog moves. Every 3rd wave Morrow breathes: fog tide +2 everywhere.",
+   "rows": [
+    "wwwwwwwwwwwwwwwwwwwwwwwwww",
+    "ww#####wwwwwwwwwww######ww",
+    "ww##f##ggggggggggg###f##ww",
+    "ww#####gw######wwg######ww",
+    "ww#####gw###f##wwg######ww",
+    "wwwwwwwgw######wwgwwwwwwww",
+    "S........................E",
+    "wwwwwwwwwgwwwwwwwwgwwwwwww",
+    "wwwwwwwwwgw######wgwwwwwww",
+    "www######gw##f###wg#####ww",
+    "www######gw######wg#####ww",
+    "www##f###gggggggggg##f##ww",
+    "www######wwwwwwwwww#####ww",
+    "wwwwwwwwwwwwwwwwwwwwwwwwww"
+   ],
+   "movingLanes": [
+    {
+     "id": "northDrift",
+     "control": "seeded",
+     "rule": "each wave 50% open, never closed 3 waves in a row"
+    },
+    {
+     "id": "southDrift",
+     "control": "seeded",
+     "rule": "opposite of northDrift on 70% of waves"
+    }
+   ],
+   "waveThemes": [
+    "all"
+   ],
+   "finalBoss": "morrowDreaming",
+   "mode": "endless",
+   "starChallenge": "Reach wave 30",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     6
+    ]
+   ],
+   "exit": [
+    25,
+    6
+   ]
+  }
+ ]
+}, REGIONS={
+ "version": 1,
+ "regions": [
+  {
+   "id": 1,
+   "name": "Hollow Hills",
+   "house": "aldervane",
+   "palette": {
+    "ground": "#7CC44E",
+    "path": "#E2B77A",
+    "accent": "#FFD35C",
+    "fog": "#3B4F8A"
+   },
+   "identity": "Rolling green hills, dry-stone walls, sun-whale standing stones, the Wickhall lighthouse always on the horizon. Warm, safe-looking, the fog comes in low.",
+   "gimmickFamily": "Shrines (standing stones)",
+   "maps": [
+    [
+     "hollow-hills-1",
+     "Wickhall Gate",
+     "the tutorial lane (current MVP map)"
+    ],
+    [
+     "hollow-hills-2",
+     "Sheepfold Crossing",
+     "dry-stone pens form a natural maze; Hillrollers come down the long straight"
+    ],
+    [
+     "hollow-hills-3",
+     "Standing Stones",
+     "two routes round Barrow Hill; light a stone to herd (signature)"
+    ],
+    [
+     "hollow-hills-4",
+     "Mill Race",
+     "a waterwheel turns: its paddles are a moving lane that opens every other wave"
+    ],
+    [
+     "hollow-hills-5",
+     "Cragmaw's Hollow",
+     "boss: the hill itself wakes up; its back is the landmark"
+    ]
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Glasswater Marsh",
+   "house": "thornwood",
+   "palette": {
+    "ground": "#5FA06A",
+    "path": "#B98852",
+    "accent": "#3DBE6A",
+    "water": "#7FC9C2",
+    "fog": "#2C4A6E"
+   },
+   "identity": "Still mirror-lakes, stilt villages, glow-gardens, reeds. Everything doubled in the water; the sky is green-teal at dusk.",
+   "gimmickFamily": "Water shine, lift-boardwalks, reed mirrors",
+   "maps": [
+    [
+     "glasswater-marsh-1",
+     "Stilt Row",
+     "boardwalk village; first water shine"
+    ],
+    [
+     "glasswater-marsh-2",
+     "Lily Steps",
+     "stepping-stone lane that sinks when a Shellback walks it"
+    ],
+    [
+     "glasswater-marsh-3",
+     "Mossmere Gardens",
+     "glow-gardens: lit garden tiles grow Glowcap light over 3 waves"
+    ],
+    [
+     "glasswater-marsh-4",
+     "Gulp Pond",
+     "boss Old Gulp; one big pond, reed mirrors"
+    ],
+    [
+     "glasswater-marsh-5",
+     "Reedmother's Mere",
+     "two lift-boardwalks; Dusk Lord Nerissa (signature)"
+    ]
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Cinderpine Woods",
+   "house": "brannock",
+   "palette": {
+    "ground": "#4A3A2A",
+    "path": "#C77A3A",
+    "accent": "#E86A1F",
+    "tree": "#FF8A3C",
+    "fog": "#2A2440"
+   },
+   "identity": "Dark pine forest whose emberwood trunks glow orange from inside; charcoal kilns, forges, falling sparks. The fog here is smoky violet.",
+   "gimmickFamily": "Ignite trees, ash clearings, smoke",
+   "maps": [
+    [
+     "cinderpine-woods-1",
+     "Sawpit Road",
+     "first trees to ignite"
+    ],
+    [
+     "cinderpine-woods-2",
+     "The Kindling Grove",
+     "rows of trees on a switchback (signature)"
+    ],
+    [
+     "cinderpine-woods-3",
+     "Forge Bridge",
+     "a forge bridge whose bellows push smoke onto one lane each wave"
+    ],
+    [
+     "cinderpine-woods-4",
+     "Sootmother's Den",
+     "boss Sootmother"
+    ],
+    [
+     "cinderpine-woods-5",
+     "Cinderhold Walls",
+     "Dusk Lord the Charred Stag; the forest is already burning cold"
+    ]
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Frostbell Peaks",
+   "house": "vantry",
+   "palette": {
+    "ground": "#DDE8F2",
+    "path": "#9FC6E8",
+    "accent": "#2F8FE0",
+    "ice": "#BFE6FF",
+    "fog": "#3A4E7A"
+   },
+   "identity": "White cliffs, bell towers on every ledge, glass lens-houses of House Vantry, blue shadows. Bright and cold; sound matters.",
+   "gimmickFamily": "Ice, bells, chasm switchbacks, avalanches",
+   "maps": [
+    [
+     "frostbell-peaks-1",
+     "Lens Steps",
+     "first ice and the hero as a bumper"
+    ],
+    [
+     "frostbell-peaks-2",
+     "Glasswatch Ledge",
+     "two lanes separated by a chasm"
+    ],
+    [
+     "frostbell-peaks-3",
+     "Whitehorn Drift",
+     "boss Whitehorn; avalanche bends"
+    ],
+    [
+     "frostbell-peaks-4",
+     "Bellwalk Pass",
+     "switchbacks, bells, the Avalanche Chute (signature)"
+    ],
+    [
+     "frostbell-peaks-5",
+     "The Grandsire Bell",
+     "Dusk Lord Old Hoarfrost"
+    ]
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Sunken Aurelan",
+   "house": null,
+   "palette": {
+    "ground": "#C9B98A",
+    "path": "#E9E2D0",
+    "accent": "#F2B630",
+    "water": "#2E6F7A",
+    "fog": "#1F3550"
+   },
+   "identity": "A drowned golden capital: marble causeways half under water, toppled statues, dead lamps, gold leaf turned green. Teal water, gold, white marble.",
+   "gimmickFamily": "Tide lanes, ruined lamps, gilded mirrors",
+   "maps": [
+    [
+     "sunken-aurelan-1",
+     "The Drowned Causeway",
+     "tide floods the short causeways on even waves (signature)"
+    ],
+    [
+     "sunken-aurelan-2",
+     "Lamplighters' Street",
+     "12 lamps to repair; Lampwights try first"
+    ],
+    [
+     "sunken-aurelan-3",
+     "Tollshell Harbour",
+     "boss Tollshell"
+    ],
+    [
+     "sunken-aurelan-4",
+     "The Mirror Court",
+     "gilded mirrors on turntables (the hero turns them)"
+    ],
+    [
+     "sunken-aurelan-5",
+     "The Lantern Throne",
+     "Dusk Lord Castor the Gilded"
+    ]
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Starfall Crater",
+   "house": "elsmere",
+   "palette": {
+    "ground": "#3A2E5A",
+    "path": "#9C86D8",
+    "accent": "#8A4FE0",
+    "crystal": "#C9A2FF",
+    "fog": "#1A1438"
+   },
+   "identity": "A violet crater of crystals where a piece of Morrow fell; the Starfall Observatory on the rim; stars visible through thin fog. Spiral, inward-facing maps.",
+   "gimmickFamily": "Beam-splitting crystals, chasm rings, falling stars",
+   "maps": [
+    [
+     "starfall-crater-1",
+     "Rim Road",
+     "first crystals"
+    ],
+    [
+     "starfall-crater-2",
+     "The Lens Field",
+     "a grid of crystals you can rotate with a shrine"
+    ],
+    [
+     "starfall-crater-3",
+     "The Splintered Bowl",
+     "village in the middle, 4 rim gates (signature)"
+    ],
+    [
+     "starfall-crater-4",
+     "Carapace Ridge",
+     "boss Gloamcarapace"
+    ],
+    [
+     "starfall-crater-5",
+     "The Shepherd's Fold",
+     "Dusk Lord the Shepherd; light attracts in phase 3"
+    ]
+   ]
+  },
+  {
+   "id": 7,
+   "name": "The Hushlands",
+   "house": null,
+   "palette": {
+    "ground": "#2A3458",
+    "path": "#6E86C4",
+    "accent": "#BFD4FF",
+    "water": "#141C3A",
+    "fog": "#0E1630"
+   },
+   "identity": "The open fog sea: islands of dark rock, drowned lanterns glowing below, Morrow's eye far beneath. Almost monochrome blue; your light is the only warm colour.",
+   "gimmickFamily": "Seeded drifting lanes, fog wells, Morrow's breath",
+   "maps": [
+    [
+     "hushlands-1",
+     "The Drift",
+     "endless; lanes drift every wave (signature)"
+    ],
+    [
+     "hushlands-2",
+     "Lantern Graveyard",
+     "drowned lanterns you can raise as ruined lamps"
+    ],
+    [
+     "hushlands-3",
+     "Leviathan Shallows",
+     "boss Drift Leviathan Calf"
+    ],
+    [
+     "hushlands-4",
+     "The Long Night",
+     "endless mode map with all gimmicks rotating"
+    ],
+    [
+     "hushlands-5",
+     "Morrow's Eye",
+     "the finale: Morrow, dreaming"
+    ]
+   ]
+  }
+ ]
+}, CR={
+ "version": 3,
+ "note": "Patch over systems/config/creatures.json v2. Renames the 6 placeholder creatures (old ids kept in 'was'), adds 14 regional creatures (2 per region), 8 new affixes, the Crowned elite rule, region Hollowbeasts and Dusk Lord phases. Numbers follow v2 units (speed 50 = 1 tile/s, HP at wave 1 tier 1). Merge is owned by the systems thread.",
+ "renames": {
+  "mothswarm": "sootflock",
+  "gnawler": "grubjaw",
+  "slipshade": "seepling",
+  "spitter": "glumspout",
+  "hushmender": "lullmother",
+  "bulwark": "lidback"
+ },
+ "coreRework": [
+  {
+   "id": "mistling",
+   "shape": "round blob, 2 big eyes, stub feet",
+   "hook": "the baseline; hops in a squash-stretch rhythm so tile timing is readable",
+   "lightRule": "fear 1",
+   "counters": "anything"
+  },
+  {
+   "id": "skitter",
+   "shape": "pea body on 4 stilt legs, leaning forward",
+   "hook": "NEW: when lit at level 2+, it panics and sprints +30% but takes x1.25 damage (light is a double-edged tool)",
+   "lightRule": "fear 2; panic at light 2+",
+   "counters": "Prism slow, Gatehold"
+  },
+  {
+   "id": "shellback",
+   "shape": "wide blob under rusted Aurelan plates + helmet",
+   "hook": "NEW: plates are colour-tinted at spawn (shown a wave ahead); only that colour or Sunburst cracks them",
+   "lightRule": "fear 0 (ignores herding)",
+   "counters": "Sunburst, matching colour"
+  },
+  {
+   "id": "murkwing",
+   "shape": "ragged cloud-bat, wings 2x body width",
+   "hook": "snuffs the nearest tower (-1 light, 3 s); NEW: always dives at the brightest tower, so a decoy lantern pulls it",
+   "lightRule": "flies; drawn to brightest",
+   "counters": "Kite Lantern, decoy bright tower"
+  },
+  {
+   "id": "twinnie",
+   "shape": "peanut with a face on each lobe",
+   "hook": "NEW: halves split along the beam's direction (one left, one right), so beam angle decides where they go",
+   "lightRule": "fear 1",
+   "counters": "splash, Ember Mortar"
+  },
+  {
+   "id": "veiler",
+   "shape": "hooded wisp with long trailing sleeves",
+   "hook": "hidden at fog 3 or unlit; NEW: leaves a faint footprint trail on lit tiles that shows its route",
+   "lightRule": "fear 3",
+   "counters": "Bellows, Lantern Wall"
+  },
+  {
+   "id": "sootflock",
+   "was": "mothswarm",
+   "shape": "8 soot flakes that fly in an arrowhead V",
+   "hook": "flying cloud; on passing a tower it dims beam range -1 tile for 2 s (stacks once). Never uses Mothfolk look (Mothfolk are friendly in lore)",
+   "lightRule": "flies; ignores hero and walls",
+   "counters": "Ember Mortar, Kite Lantern, Spark Coil"
+  },
+  {
+   "id": "grubjaw",
+   "was": "gnawler",
+   "shape": "fat grub, whole front is a round ring-mouth of stone teeth",
+   "hook": "wallBreaker x3 vs walls and hero; NEW: chews a 1-tile hole that stays as rubble (walkable) until repaired in the build phase",
+   "lightRule": "fear 0",
+   "counters": "kill before contact, Thorn Wall, Bell Tower Recall"
+  },
+  {
+   "id": "seepling",
+   "was": "slipshade",
+   "shape": "flat puddle with one tall eye-stalk",
+   "hook": "once per life seeps under the hero or a wall (1 s); can't seep while lit at level 2+ (light dries it)",
+   "lightRule": "fear 2",
+   "counters": "Lantern Wall behind the hero, light the gate"
+  },
+  {
+   "id": "glumspout",
+   "was": "spitter",
+   "shape": "tall vase/chimney body with a down-curved spout",
+   "hook": "stops 2 tiles from the hero/wall and spits fog globs (5 dps); NEW: each glob adds +1 fog density on the tile it hits, thickening the Hush at your hold",
+   "lightRule": "fear 1",
+   "counters": "Marksman hero, Bellows, Beacon"
+  },
+  {
+   "id": "lullmother",
+   "was": "hushmender",
+   "shape": "floating bell-jelly with 5 trailing ribbon tendrils",
+   "hook": "hums: heals creatures r1.5 3% HP/s; NEW: stops humming while it stands on a lit tile at level 2+, so lighting the queue silences it",
+   "lightRule": "fear 2 (stays back)",
+   "counters": "light the hold, Spark Coil"
+  },
+  {
+   "id": "lidback",
+   "was": "bulwark",
+   "shape": "crab-legged body carrying a giant closed eyelid as a shield",
+   "hook": "front shield blocks beams from ahead; the lid opens while it is blocked by the hero/wall (x1.3 damage taken while open)",
+   "lightRule": "fear 0",
+   "counters": "Gatehold, Mirror Post side shots"
+  }
+ ],
+ "regional": [
+  {
+   "id": "wickthief",
+   "region": 1,
+   "role": "tower thief",
+   "hp": 55,
+   "speed": 70,
+   "armor": 0,
+   "threat": 3,
+   "leak": 1,
+   "fear": 0,
+   "heroAttack": 2,
+   "shape": "tiny hunched imp holding an empty jam jar over its head",
+   "rule": "runs to the nearest tower within 2 tiles of the path, grabs its Wickling (tower off) and carries the jar back along the path. Kill it to free the Wickling (tower back on at once). If it leaks, that tower stays dark next wave.",
+   "lightRule": "ignores herding; the jar glows with the stolen colour so you know which tower",
+   "counters": "hero intercept, slow, anything that kills a runner",
+   "whyUnique": "makes the creature threaten your build, not just your lives"
+  },
+  {
+   "id": "hillroller",
+   "region": 1,
+   "role": "momentum",
+   "hp": 120,
+   "speed": 40,
+   "armor": 2,
+   "threat": 2,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 6,
+   "shape": "mossy boulder-shell with two eyes peeking out of a crack",
+   "rule": "curls into a ball on long straight paths: +10% speed per straight tile (max +80%); speed resets at a bend. Rolling into the hero or a wall at max speed deals 5x heroAttack and stuns itself 2 s.",
+   "lightRule": "fear 1",
+   "counters": "walls/hero at the end of straights, bends",
+   "whyUnique": "the map's shape is the difficulty"
+  },
+  {
+   "id": "glimmerkoi",
+   "region": 2,
+   "role": "submerged",
+   "hp": 70,
+   "speed": 60,
+   "armor": 0,
+   "threat": 2,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 0,
+   "shape": "long koi with lantern-like whiskers; only its glowing back shows in water",
+   "rule": "swims along water tiles next to the path (its own route through the mere) and is untargetable underwater unless the water tile is lit (shine). Leaps back onto the path for the last 3 tiles.",
+   "lightRule": "lit water forces it to surface",
+   "counters": "beams across water, Mirror Post",
+   "whyUnique": "water turns your beams' path into the counter"
+  },
+  {
+   "id": "reedwraith",
+   "region": 2,
+   "role": "shadow-caster",
+   "hp": 110,
+   "speed": 40,
+   "armor": 0,
+   "threat": 3,
+   "leak": 1,
+   "fear": 2,
+   "heroAttack": 5,
+   "shape": "very tall, thin reed-bundle figure with a drooping heron-like head",
+   "rule": "when lit, it throws a long shadow (3 tiles) away from the strongest light source; creatures standing in the shadow take no beam damage from that source.",
+   "lightRule": "the shadow points away from the brightest beam; light it from two sides to erase it",
+   "counters": "crossfire, Wardstone, splash",
+   "whyUnique": "punishes one-sided kill zones; tower placement angle matters"
+  },
+  {
+   "id": "ashgrub",
+   "region": 3,
+   "role": "grower",
+   "hp": 60,
+   "speed": 45,
+   "armor": 0,
+   "threat": 2,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 4,
+   "shape": "caterpillar of 4 ash-grey segments with ember eyes",
+   "rule": "eats ash clearings and burnt-out trees it passes: +1 segment (+40% max HP) each, max 7 segments. Each segment drops off as a mini-Mistling when it dies.",
+   "lightRule": "fear 1; lit burning trees scare it (+3 cost)",
+   "counters": "kill early, keep trees burning",
+   "whyUnique": "turns the map gimmick's leftovers into a threat"
+  },
+  {
+   "id": "smoulderkin",
+   "region": 3,
+   "role": "smoke screen",
+   "hp": 90,
+   "speed": 40,
+   "armor": 1,
+   "threat": 3,
+   "leak": 1,
+   "fear": 0,
+   "heroAttack": 4,
+   "shape": "squat chimney-pot body puffing a tall smoke plume",
+   "rule": "leaves smoke on tiles behind it for 3 s; beams passing a smoke tile lose 50% damage. Smoke can't form on tiles at light 3.",
+   "lightRule": "strong light burns the smoke off",
+   "counters": "Bellows, stacked light, Ember Mortar (arcs over smoke)",
+   "whyUnique": "line-of-sight matters"
+  },
+  {
+   "id": "rimeskater",
+   "region": 4,
+   "role": "slider",
+   "hp": 80,
+   "speed": 55,
+   "armor": 0,
+   "threat": 2,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 6,
+   "shape": "flat seal-like body on two blade-runners, scarf of frost",
+   "rule": "on ice it can't turn: it slides straight until it hits something (2x speed). Hitting the hero or a wall bounces it back 2 tiles (stun 1 s). Melted ice (slush) stops it sliding.",
+   "lightRule": "fear 1 off ice; no herding on ice",
+   "counters": "hero at bends, red light melts ice",
+   "whyUnique": "turns the hero into a bumper"
+  },
+  {
+   "id": "bellhusher",
+   "region": 4,
+   "role": "silencer",
+   "hp": 140,
+   "speed": 35,
+   "armor": 3,
+   "threat": 3,
+   "leak": 1,
+   "fear": 0,
+   "heroAttack": 5,
+   "shape": "round body under a huge padded quilted hood shaped like a bell-cosy",
+   "rule": "mutes bells and Bell Towers within 2 tiles and turns off tower stun/slow effects in that radius (damage still works).",
+   "lightRule": "fear 0",
+   "counters": "raw damage beams, Marksman hero",
+   "whyUnique": "counters the region's own gimmick"
+  },
+  {
+   "id": "gildling",
+   "region": 5,
+   "role": "reflector",
+   "hp": 150,
+   "speed": 40,
+   "armor": 4,
+   "threat": 3,
+   "leak": 2,
+   "fear": 0,
+   "heroAttack": 8,
+   "shape": "drowned Aurelan soldier: tiny fog body inside an oversized gold breastplate and plumed helm",
+   "rule": "its gold armor reflects GOLD beams back at the tower (tower stunned 1 s, once per 3 s). Red and blue beams tarnish the armor; after 30 non-gold damage the armor turns dull and stops reflecting.",
+   "lightRule": "fear 0",
+   "counters": "red/blue first, then gold",
+   "whyUnique": "the colour order matters, not just the colour"
+  },
+  {
+   "id": "lampwight",
+   "region": 5,
+   "role": "cold-light healer",
+   "hp": 80,
+   "speed": 45,
+   "armor": 0,
+   "threat": 3,
+   "leak": 1,
+   "fear": -1,
+   "heroAttack": 2,
+   "shape": "thin lamplighter ghost with a long pole carrying a cold blue flame",
+   "rule": "relights ruined lamps it passes in cold Hush-blue: that lamp heals creatures r2 2% HP/s and repels your herding. A repaired (gold) lamp can't be taken.",
+   "lightRule": "fear -1: it is ATTRACTED to light and walks toward lit tiles",
+   "counters": "repair lamps first, use it as a lure",
+   "whyUnique": "the one creature you herd with light inverted"
+  },
+  {
+   "id": "prismite",
+   "region": 6,
+   "role": "colour chameleon",
+   "hp": 100,
+   "speed": 45,
+   "armor": 0,
+   "threat": 3,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 4,
+   "shape": "crystal hedgehog whose quills glow the colour that last hit it",
+   "rule": "takes the colour of the last beam that hit it as its own tint (-60% from that colour) for 2 s. Mixed beams don't change it.",
+   "lightRule": "fear 1",
+   "counters": "alternating colours, mixed beams, Spark Coil",
+   "whyUnique": "micro version of The Hush Learns inside one creature"
+  },
+  {
+   "id": "starlingEcho",
+   "region": 6,
+   "role": "echo",
+   "hp": 90,
+   "speed": 50,
+   "armor": 0,
+   "threat": 3,
+   "leak": 1,
+   "fear": 1,
+   "heroAttack": 4,
+   "shape": "small star-shaped bird with a ghostly afterimage trailing behind it",
+   "rule": "when killed, its afterimage replays its last 3 s of path as a 40% HP ghost. Killed on a violet or white tile, no echo.",
+   "lightRule": "fear 1",
+   "counters": "violet/white zones, kill deep in range",
+   "whyUnique": "where it dies matters"
+  },
+  {
+   "id": "tidewalker",
+   "region": 7,
+   "role": "fog bringer",
+   "hp": 180,
+   "speed": 30,
+   "armor": 2,
+   "threat": 4,
+   "leak": 2,
+   "fear": 0,
+   "heroAttack": 6,
+   "shape": "tall stilt-legged figure carrying a huge overturned fog-bowl on its back",
+   "rule": "pours fog: tiles it crosses go to density 3. Inside density 3 all creatures r1 gain +20% speed.",
+   "lightRule": "fear 0; each light level on its tile slows its pouring",
+   "counters": "burn fog behind it, Bellows",
+   "whyUnique": "actively reverses your Glow farming"
+  },
+  {
+   "id": "dreamcalf",
+   "region": 7,
+   "role": "wake-able giant",
+   "hp": 400,
+   "speed": 25,
+   "armor": 0,
+   "threat": 5,
+   "leak": 3,
+   "fear": 0,
+   "heroAttack": 0,
+   "shape": "baby sun-whale of fog, soft and round, eyes closed",
+   "rule": "harmless and slow while lit; in the dark it wakes angry (+100% speed, heroAttack 20). Dropped below 25% on a white tile it is Woken (always, no cap) and gives 3 Glory.",
+   "lightRule": "light keeps it asleep",
+   "counters": "keep it lit, White zones",
+   "whyUnique": "a lore payoff: Morrow's dream fragments can be soothed"
+  }
+ ],
+ "regionUnlock": {
+  "rule": "a region's 2 creatures join the composition wheel in that region and every later region",
+  "introOrderInRegion": [
+   2,
+   4
+  ]
+ },
+ "affixesAdd": [
+  {
+   "id": "lightdrinker",
+   "effect": "+3% max HP per second while lit, max +60%; resets in darkness",
+   "threatMult_bp": 12000,
+   "read": "its eyes glow your colour and it swells"
+  },
+  {
+   "id": "mirrored",
+   "effect": "the first beam colour that hits it each 3 s is reflected back at that tower (1 s stun)",
+   "threatMult_bp": 12500,
+   "read": "silver sheen"
+  },
+  {
+   "id": "tidebringer",
+   "effect": "tiles it crosses gain +1 fog density",
+   "threatMult_bp": 11500,
+   "read": "trailing mist tail"
+  },
+  {
+   "id": "dimming",
+   "effect": "towers within 1.5 tiles -1 light level",
+   "threatMult_bp": 12000,
+   "read": "dark halo around it"
+  },
+  {
+   "id": "colorshift",
+   "effect": "its Tint rotates Gold>Red>Blue every 3 s (shown on the belly band)",
+   "threatMult_bp": 12500,
+   "read": "belly band flickers"
+  },
+  {
+   "id": "bonded",
+   "effect": "comes in pairs on a fog-thread; if one dies, the other heals full unless both die within 2 s",
+   "threatMult_bp": 13000,
+   "read": "visible thread between two creatures"
+  },
+  {
+   "id": "drowsy",
+   "effect": "GIFT affix: Waking threshold 30% instead of 15% and Waking needs only a mixed tile (not white)",
+   "threatMult_bp": 8500,
+   "read": "half-closed eyes, little Zs; cheap so the wave has more creatures"
+  },
+  {
+   "id": "herald",
+   "effect": "if any Herald leaks, the next wave gets +1 affix",
+   "threatMult_bp": 11000,
+   "read": "tiny banner on its back"
+  }
+ ],
+ "elites": {
+  "crownedRule": "From wave 11, any wave's theme creature can roll a Crowned version: x6 HP, size x1.6, wears a crown of dead lanterns, always carries 1-2 affixes, threat x6. Crowned creatures keep their silhouette, so players already know the counter.",
+  "roaming": [
+   {
+    "id": "gloamhound",
+    "hp": 900,
+    "speed": 70,
+    "armor": 3,
+    "threat": 12,
+    "leak": 3,
+    "fear": 1,
+    "fromWave": 11,
+    "shape": "long low wolf of fog with a dead lantern for a tail tip",
+    "rule": "eats light: lit tiles r1 -1 level; it HUNTS the brightest lane (inverse herding) so your best kill zone is its route"
+   },
+   {
+    "id": "hushwyrm",
+    "hp": 1200,
+    "speed": 45,
+    "armor": 2,
+    "threat": 14,
+    "leak": 3,
+    "fear": 0,
+    "fromWave": 12,
+    "shape": "eel-serpent with 3 back fins, mostly submerged in fog",
+    "rule": "burrows under density 2+: untargetable; surfaces on lit tiles. Your Glow farming is its weakness"
+   },
+   {
+    "id": "mirefacedColossus",
+    "hp": 2400,
+    "speed": 25,
+    "armor": 8,
+    "threat": 20,
+    "leak": 4,
+    "fear": 0,
+    "fromWave": 13,
+    "shape": "hill-sized hunched giant with a mask of drowned faces",
+    "rule": "immune to slow; stepping on a wall breaks it instantly; the hero can hold it only in a Gatehold (Shieldwall halves its hits)"
+   }
+  ]
+ },
+ "hollowbeasts": [
+  {
+   "id": "oldCragmaw",
+   "region": 1,
+   "shape": "mossy hill with a stone jaw and old lanterns stuck in its back",
+   "rule": "drags fog; every 25% HP lost, one lantern in its back falls off and becomes a free lit tile (light the path behind it)"
+  },
+  {
+   "id": "oldGulp",
+   "region": 2,
+   "shape": "giant marsh toad with a lily-pad crown and a throat sac glowing whatever colour it swallowed",
+   "rule": "every 6 s it swallows the strongest beam hitting it (that tower off 3 s) and spits a puddle of fog tinted that colour (creatures in it resist it)"
+  },
+  {
+   "id": "sootmother",
+   "region": 3,
+   "shape": "huge boar-like beast with a chimney-stack spine pouring smoke",
+   "rule": "trails smoke (beams through -50%); charging into a burning tree puts it out and enrages her (+30% speed 3 s)"
+  },
+  {
+   "id": "whitehorn",
+   "region": 4,
+   "shape": "shaggy snow yak with one enormous curled horn and icicle beard",
+   "rule": "each 33% HP it stamps: an avalanche closes one random bend for 1 wave (shown as cracks 5 s ahead); ice under it never melts"
+  },
+  {
+   "id": "tollshell",
+   "region": 5,
+   "shape": "ancient turtle carrying a drowned Aurelan bell-tower on its shell",
+   "rule": "its bell tolls every 8 s: all ruined lamps you have NOT repaired relight cold blue (heal creatures). Repaired lamps protect you"
+  },
+  {
+   "id": "gloamcarapace",
+   "region": 6,
+   "shape": "crab the size of a house with a crater-crystal growing from its back",
+   "rule": "its crystal splits YOUR beams: 30% of each beam that hits it is bent into the nearest tower (stun 0.5 s). Break the crystal with 500 violet/white damage to stop it"
+  },
+  {
+   "id": "driftLeviathanCalf",
+   "region": 7,
+   "shape": "young whale of fog, half-submerged, back covered in drowned lanterns",
+   "rule": "dives under the fog sea for 4 s every 15 s and resurfaces on the darkest lane"
+  }
+ ],
+ "duskLords": [
+  {
+   "id": "nerissa",
+   "region": 2,
+   "title": "Nerissa of the Reeds",
+   "shape": "tall drowned lady of reeds and still water, a crown of dead lilies, mirrored twin under her in the water",
+   "phases": [
+    "100%: walks the shore; her reflection walks the boardwalk. Only the one standing on a LIT tile can be hit",
+    "60%: sings: raises both boardwalks for 10 s (all creatures go the long way, hero can't lower them)",
+    "30%: floods: 6 buildable tiles beside the mere become water for the rest of the night (towers on them are refunded)"
+   ],
+   "counter": "keep both routes lit; mirrors to light the water"
+  },
+  {
+   "id": "charredStag",
+   "region": 3,
+   "title": "The Charred Stag",
+   "shape": "black stag with antlers of burning branches, cold blue flames in place of fire",
+   "phases": [
+    "100%: lights trees it passes with cold Hush-flame (heals creatures r1.5)",
+    "60%: antler sweep: knocks the hero back 3 tiles and snuffs towers in a cone for 3 s",
+    "30%: every burning cold tree can be re-lit warm by a red beam, which stuns the Stag 2 s when it is next to one"
+   ],
+   "counter": "red beams on trees; turn its fire against it"
+  },
+  {
+   "id": "oldHoarfrost",
+   "region": 4,
+   "title": "Old Hoarfrost",
+   "shape": "ancient bell-ringer giant of ice, a cracked bronze bell for a head",
+   "phases": [
+    "100%: ice spreads 1 tile per 4 s from where it walks (creatures speed up)",
+    "60%: tolls the Grandsire Bell: freezes every tower in a straight line from the bell for 3 s (line shown 2 s ahead)",
+    "30%: shield of hoarfrost; only melted (slush) tiles under it let damage through"
+   ],
+   "counter": "amber light to melt ice, spread towers off the bell lines"
+  },
+  {
+   "id": "castor",
+   "region": 5,
+   "title": "Castor the Gilded (echo)",
+   "shape": "the last emperor as a hollow golden echo, holding a shard of the Great Lantern; robes become fog at the hem",
+   "phases": [
+    "100%: steals the colour you used most this night and adds it to his Tint",
+    "60%: Gilded Court: summons 4 Gildlings that reflect your top colour",
+    "30%: raises the Great Lantern shard: every tower's light herds creatures TOWARD it instead of away for 6 s"
+   ],
+   "counter": "keep a balanced colour mix; Prisms to re-tint"
+  },
+  {
+   "id": "shepherd",
+   "region": 6,
+   "title": "The Shepherd of the Hush",
+   "shape": "faceless giant in a cloak of fog, carrying a crook of fog taller than itself; sheep-like Mistlings follow",
+   "phases": [
+    "100%: herds: all creatures ignore your light and follow the Shepherd's lane",
+    "60%: crook pull: drags the hero 4 tiles toward it",
+    "30%: inverts fear: light ATTRACTS all creatures (your kill zones become magnets; your decoys become traps)"
+   ],
+   "counter": "build for both directions; the hero holds the Shepherd's lane"
+  },
+  {
+   "id": "morrowDreaming",
+   "region": 7,
+   "title": "Morrow, dreaming",
+   "shape": "the vast sun-whale seen from below the fog, eye closing and opening",
+   "phases": [
+    "Not a kill. Survive the dream: every 3 waves Morrow turns over and all lanes shift.",
+    "Fill the Dream bar by Waking creatures (white tiles) and burning fog; full bar = dawn ending",
+    "Act 3 decides what the bar does: Return the Light or Claim the Flame"
+   ],
+   "counter": "White zones, Glow farming"
+  }
+ ]
+};
+const regionById=Object.fromEntries(REGIONS.regions.map(r=>[r.id,r]));
+const FEAT={'~':['#5b5560','rock'],'L':['#E9E2D0','landmark'],'w':['#3d7f9a','water'],'=':['#8A5A34','boardwalk'],'m':['#d8e3ee','mirror'],'x':['#C9A2FF','crystal'],'c':['#05060d','chasm'],'f':['#6E86C4','fog well'],'h':['#FFE27A','shrine'],'t':['#FF8A3C','emberwood tree'],'b':['#B07A3A','bell'],'i':['#BFE6FF','ice path'],'l':['#F2B630','ruined lamp'],'g':['#9ad08a','moving lane'],'S':['#FF5A4E','gate (spawn)'],'E':['#FFF4C7','village gate']};
+document.getElementById('legend').innerHTML=Object.entries(FEAT).map(([k,[c,n]])=>`<span><i style="background:${c}"></i>${n} <code>${k}</code></span>`).join('');
+function drawMap(m,cv){const T=22,W=m.width,H=m.height;cv.width=W*T;cv.height=H*T;const x=cv.getContext('2d');const reg=regionById[m.region],p=reg.palette;
+ for(let r=0;r<H;r++)for(let c=0;c<W;c++){const ch=m.rows[r][c];let col=p.ground;
+  if(ch=='.'||ch=='S'||ch=='E')col=p.path; else if(ch=='w')col=p.water||'#3d7f9a'; else if(ch=='i')col=p.ice||'#BFE6FF'; else if(FEAT[ch]&&ch!='S'&&ch!='E'&&ch!='g'&&ch!='=')col=(ch=='~'?shade(p.ground,-40):FEAT[ch][0]); else if(ch=='g')col=p.path; else if(ch=='=')col='#8A5A34';
+  x.fillStyle=((r+c)%2&&ch=='#')?shade(col,8):col;x.fillRect(c*T,r*T,T,T);
+  const cx=c*T+T/2,cy=r*T+T/2;x.lineWidth=2;
+  if(ch=='g'){x.setLineDash([4,3]);x.strokeStyle='#1A1226';x.strokeRect(c*T+2,r*T+2,T-4,T-4);x.setLineDash([])}
+  if(ch=='S'){x.fillStyle='#FF5A4E';x.beginPath();x.arc(cx,cy,8,0,7);x.fill();x.fillStyle='#fff';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText('S',cx,cy+4)}
+  if(ch=='E'){x.fillStyle='#FFF4C7';x.shadowColor='#FFD35C';x.shadowBlur=14;x.fillRect(c*T+3,r*T+3,T-6,T-6);x.shadowBlur=0}
+  if(ch=='h'){glow(x,cx,cy,'#FFE27A');x.fillStyle='#C9C1B4';x.fillRect(cx-4,cy-8,8,16)}
+  if(ch=='t'){x.fillStyle='#2f4a2a';x.beginPath();x.moveTo(cx,cy-10);x.lineTo(cx+8,cy+7);x.lineTo(cx-8,cy+7);x.fill();x.fillStyle='#FF8A3C';x.fillRect(cx-2,cy+2,4,8)}
+  if(ch=='f'){x.strokeStyle='#BFD4FF';x.beginPath();x.arc(cx,cy,7,0,7);x.stroke();x.beginPath();x.arc(cx,cy,3,0,7);x.stroke()}
+  if(ch=='m'){x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.moveTo(c*T+4,r*T+T-4);x.lineTo(c*T+T-4,r*T+4);x.stroke()}
+  if(ch=='x'){glow(x,cx,cy,'#C9A2FF');x.fillStyle='#E9DAFF';x.beginPath();x.moveTo(cx,cy-9);x.lineTo(cx+6,cy);x.lineTo(cx,cy+9);x.lineTo(cx-6,cy);x.fill()}
+  if(ch=='b'){x.fillStyle='#B07A3A';x.beginPath();x.arc(cx,cy,7,Math.PI,0);x.lineTo(cx+8,cy+5);x.lineTo(cx-8,cy+5);x.fill()}
+  if(ch=='l'){x.fillStyle='#5a4a2a';x.fillRect(cx-2,cy-8,4,14);x.fillStyle='#F2B630';x.beginPath();x.arc(cx,cy-8,4,0,7);x.fill()}
+ }
+ // landmark label
+ let lx=0,ly=0,n=0;for(let r=0;r<H;r++)for(let c=0;c<W;c++)if(m.rows[r][c]=='L'){lx+=c;ly+=r;n++}
+ if(n){x.fillStyle='#1A1226';x.font='bold 11px sans-serif';x.textAlign='center';x.fillText('★',(lx/n+.5)*T,(ly/n+.5)*T+4)}
+ // flow arrows (BFS from exit, all lanes open)
+ const walk=ch=>'.SE=ig'.includes(ch),dist=new Map(),q=[m.exit];dist.set(m.exit+'',0);
+ while(q.length){const [cx,cy]=q.shift();for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k=[nx,ny]+'';if(dist.has(k)||!walk(m.rows[ny][nx]))continue;dist.set(k,dist.get([cx,cy]+'')+1);q.push([nx,ny])}}
+ x.fillStyle='rgba(26,18,38,.55)';for(let r=0;r<H;r++)for(let c=0;c<W;c++){const d=dist.get([c,r]+'');if(d===undefined||d===0||(r*7+c*3)%3)continue;let best=null;for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){const v=dist.get([c+dx,r+dy]+'');if(v!==undefined&&v<d){best=[dx,dy];break}}
+  if(best){const cx=c*T+T/2,cy=r*T+T/2;x.save();x.translate(cx,cy);x.rotate(Math.atan2(best[1],best[0]));x.beginPath();x.moveTo(5,0);x.lineTo(-3,-4);x.lineTo(-3,4);x.fill();x.restore()}}
+}
+function glow(x,cx,cy,c){const g=x.createRadialGradient(cx,cy,1,cx,cy,22);g.addColorStop(0,c+'cc');g.addColorStop(1,c+'00');x.fillStyle=g;x.fillRect(cx-22,cy-22,44,44)}
+function shade(h,a){const n=parseInt(h.slice(1),16);let r=(n>>16)+a,g=((n>>8)&255)+a,b=(n&255)+a;r=Math.max(0,Math.min(255,r));g=Math.max(0,Math.min(255,g));b=Math.max(0,Math.min(255,b));return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}
+const mg=document.getElementById('maps-grid');
+MAPS.maps.forEach(m=>{const reg=regionById[m.region];const d=document.createElement('div');d.className='card';
+ d.innerHTML=`<span class="tag" style="background:${reg.palette.accent}">R${m.region} ${reg.name}</span><span class="small">${m.width}×${m.height} · ${m.spawns.length} gate${m.spawns.length>1?'s':''}</span><h3>${m.name}</h3><canvas></canvas>
+ <p class="small"><b>Gimmick:</b> ${m.gimmick}</p><p class="small"><b>★ Landmark:</b> ${m.landmark}</p><p class="small"><b>Look:</b> ${reg.identity}</p>
+ <p class="small"><b>Creatures:</b> ${m.waveThemes.join(', ')} · <b>3-star challenge:</b> ${m.starChallenge}</p>`;
+ mg.appendChild(d);drawMap(m,d.querySelector('canvas'))});
+// creature silhouettes: simple primitives per id
+const S={
+mistling:'<ellipse cx="32" cy="38" rx="18" ry="15"/><ellipse cx="24" cy="54" rx="5" ry="3"/><ellipse cx="40" cy="54" rx="5" ry="3"/>',
+skitter:'<ellipse cx="34" cy="24" rx="12" ry="9"/><path d="M26 28 L14 58 M30 30 L24 58 M38 30 L42 58 M42 28 L54 58" stroke-width="3.5" fill="none"/>',
+shellback:'<ellipse cx="32" cy="42" rx="24" ry="14"/><path d="M10 40 Q32 8 54 40 Z"/><rect x="24" y="12" width="16" height="10" rx="3"/>',
+murkwing:'<ellipse cx="32" cy="32" rx="8" ry="9"/><path d="M26 30 L2 18 L8 30 L2 42 L26 36 Z M38 30 L62 18 L56 30 L62 42 L38 36 Z"/>',
+twinnie:'<circle cx="22" cy="34" r="14"/><circle cx="42" cy="34" r="14"/>',
+veiler:'<path d="M32 6 Q48 10 46 30 L56 56 L42 48 L32 60 L22 48 L8 56 L18 30 Q16 10 32 6 Z"/>',
+sootflock:'<circle cx="32" cy="14" r="5"/><circle cx="24" cy="24" r="4.5"/><circle cx="40" cy="24" r="4.5"/><circle cx="16" cy="34" r="4"/><circle cx="48" cy="34" r="4"/><circle cx="9" cy="44" r="3.5"/><circle cx="55" cy="44" r="3.5"/><circle cx="32" cy="30" r="4"/>',
+grubjaw:'<ellipse cx="36" cy="38" rx="22" ry="14"/><circle cx="16" cy="36" r="13"/><circle cx="16" cy="36" r="6" fill="#fff"/>',
+seepling:'<ellipse cx="32" cy="52" rx="24" ry="7"/><rect x="29" y="18" width="6" height="34"/><circle cx="32" cy="16" r="7"/>',
+glumspout:'<path d="M22 58 Q14 40 22 26 L22 10 L42 10 L42 26 Q50 40 42 58 Z"/><path d="M42 18 Q58 18 58 32 L52 32 Q52 24 42 24 Z"/>',
+lullmother:'<path d="M12 34 Q12 8 32 8 Q52 8 52 34 Z"/><path d="M16 34 Q14 46 18 58 M24 34 Q22 48 26 60 M32 34 Q32 48 30 60 M40 34 Q42 48 38 60 M48 34 Q50 46 46 58" stroke-width="3" fill="none"/>',
+lidback:'<path d="M8 46 Q8 14 32 12 Q56 14 56 46 Z"/><path d="M14 46 L6 58 M24 46 L20 58 M40 46 L44 58 M50 46 L58 58" stroke-width="3.5" fill="none"/>',
+wickthief:'<ellipse cx="32" cy="46" rx="10" ry="11"/><rect x="22" y="6" width="20" height="18" rx="5"/><path d="M24 40 L22 24 M40 40 L42 24" stroke-width="3.5" fill="none"/>',
+hillroller:'<circle cx="32" cy="36" r="22"/><path d="M14 30 Q32 22 50 30" stroke="#2a3a6e" stroke-width="3" fill="none"/>',
+glimmerkoi:'<path d="M6 34 Q24 18 44 30 L58 20 L56 34 L58 48 L44 38 Q24 50 6 34 Z"/><path d="M8 32 Q2 22 6 14 M8 36 Q2 46 6 54" stroke-width="2" fill="none"/>',
+reedwraith:'<rect x="26" y="14" width="12" height="46" rx="5"/><path d="M32 16 Q34 4 46 6 L56 12 L44 12 Q40 14 38 18 Z"/>',
+ashgrub:'<circle cx="12" cy="40" r="9"/><circle cx="25" cy="38" r="10"/><circle cx="39" cy="40" r="10"/><circle cx="52" cy="42" r="8"/>',
+smoulderkin:'<rect x="20" y="30" width="24" height="28" rx="6"/><rect x="26" y="20" width="12" height="12"/><path d="M28 18 Q20 10 28 4 Q40 0 36 10 Q46 6 44 16 Z"/>',
+rimeskater:'<ellipse cx="32" cy="36" rx="24" ry="11"/><circle cx="12" cy="30" r="8"/><path d="M8 52 L56 52 M8 56 L56 56" stroke-width="3" fill="none"/>',
+bellhusher:'<path d="M10 52 Q10 10 32 8 Q54 10 54 52 Z"/><rect x="28" y="2" width="8" height="8" rx="3"/>',
+gildling:'<path d="M18 22 L46 22 L50 52 L14 52 Z"/><path d="M22 6 L42 6 L44 20 L20 20 Z"/><path d="M32 6 Q40 -4 50 4" stroke-width="4" fill="none"/>',
+lampwight:'<path d="M26 20 Q32 12 38 20 L42 58 L22 58 Z"/><path d="M40 30 L58 6" stroke-width="3" fill="none"/><circle cx="58" cy="6" r="5"/>',
+prismite:'<ellipse cx="32" cy="44" rx="20" ry="12"/><path d="M14 40 L10 18 L20 36 L22 10 L28 34 L34 6 L36 34 L44 12 L44 36 L54 18 L50 40 Z"/>',
+starlingEcho:'<path d="M32 10 L37 26 L54 26 L40 36 L46 52 L32 42 L18 52 L24 36 L10 26 L27 26 Z"/><path d="M52 46 L58 50 L52 56" opacity=".4"/>',
+tidewalker:'<path d="M14 26 Q32 4 50 26 Z"/><rect x="26" y="26" width="12" height="12"/><path d="M28 38 L22 62 M36 38 L42 62" stroke-width="3" fill="none"/>',
+dreamcalf:'<ellipse cx="30" cy="36" rx="24" ry="16"/><path d="M52 34 L62 24 L60 36 L62 48 Z"/>'
+};
+const all=[...CR.coreRework.map(c=>({...c,core:true})),...CR.regional];
+const ink=document.getElementById('ink-grid');
+all.forEach(c=>{ink.insertAdjacentHTML('beforeend',`<figure><svg width="48" height="48" viewBox="0 0 64 64" fill="#1A1226" stroke="#1A1226">${S[c.id]||''}</svg><figcaption>${c.id}</figcaption></figure>`)});
+const eg=document.getElementById('en-grid');
+all.forEach(c=>{const reg=c.region?regionById[c.region]:null;const tint=reg?reg.palette.accent:'#BFD4FF';
+ eg.insertAdjacentHTML('beforeend',`<div class="en"><div class="pics"><svg width="72" height="72" viewBox="0 0 64 64"><defs><radialGradient id="g_${c.id}" cx=".45" cy=".35"><stop offset="0" stop-color="#BFD4FF"/><stop offset="1" stop-color="#3B4F8A"/></radialGradient></defs><g fill="url(#g_${c.id})" stroke="${tint}" stroke-width="1.5">${S[c.id]||''}</g><circle cx="28" cy="32" r="2.5" fill="#FFF4C7"/><circle cx="36" cy="32" r="2.5" fill="#FFF4C7"/></svg></div>
+ <div><div class="reg">${c.core?'CORE':('REGION '+c.region+' · '+reg.name)}${c.was?' · was '+c.was:''}</div><h4>${c.id}</h4><p><i>${c.shape}</i></p><p>${c.rule||c.hook}</p>${c.counters?`<p><b>Counter:</b> ${c.counters}</p>`:''}${c.hp?`<p class="small">HP ${c.hp} · speed ${c.speed} · armor ${c.armor} · fear ${c.fear} · threat ${c.threat}</p>`:''}</div></div>`)});
+document.getElementById('aff-grid').innerHTML=CR.affixesAdd.map(a=>`<div><b>${a.id}</b> <span class="small">(x${(a.threatMult_bp/10000).toFixed(2)} threat)</span><br>${a.effect}<br><i class="small">Read: ${a.read}</i></div>`).join('')+CR.elites.roaming.map(e=>`<div style="background:#3a1e2e"><b>Elite: ${e.id}</b><br>${e.rule}<br><i class="small">${e.shape}</i></div>`).join('');
+document.getElementById('crowned').textContent=CR.elites.crownedRule;
+document.getElementById('boss-grid').innerHTML=CR.hollowbeasts.map(b=>`<div class="card"><span class="tag" style="background:${regionById[b.region].palette.accent}">Hollowbeast · R${b.region}</span><h3>${b.id}</h3><p><i>${b.shape}</i></p><p>${b.rule}</p></div>`).join('')+CR.duskLords.map(b=>`<div class="card" style="background:#2a1e3e"><span class="tag" style="background:${regionById[b.region].palette.accent}">Dusk Lord · R${b.region}</span><h3>${b.title}</h3><p><i>${b.shape}</i></p>${b.phases.map(p=>`<p>• ${p}</p>`).join('')}<p><b>Counter:</b> ${b.counter}</p></div>`).join('');
+</script></body></html>

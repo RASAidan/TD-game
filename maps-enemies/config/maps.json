@@ -1,0 +1,551 @@
+{
+ "version": 1,
+ "note": "Signature map per region. Grid format extends the prototype/Roblox map legend (S . # ~ E stay the same), so old parsers read new maps if they treat unknown letters as rock.",
+ "legend": {
+  "#": {
+   "name": "ground",
+   "build": true,
+   "walk": false,
+   "hero": true,
+   "beam": "pass"
+  },
+  ".": {
+   "name": "path",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass"
+  },
+  "S": {
+   "name": "spawn",
+   "build": false,
+   "walk": true,
+   "hero": false,
+   "beam": "pass",
+   "note": "several allowed; numbered left-to-right, top-to-bottom"
+  },
+  "E": {
+   "name": "exit / village gate",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass"
+  },
+  "~": {
+   "name": "rock",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "block"
+  },
+  "L": {
+   "name": "landmark",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "block",
+   "note": "big set-piece art; see map.landmark"
+  },
+  "w": {
+   "name": "water",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "shine",
+   "note": "beams crossing water light it +1 level and continue; Glimmerkoi swim here"
+  },
+  "=": {
+   "name": "boardwalk / bridge",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass",
+   "note": "path over water; can be part of a moving lane"
+  },
+  "m": {
+   "name": "mirror",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "bend90",
+   "note": "fixed map mirror; the hero can rotate it 90 deg in the build phase"
+  },
+  "x": {
+   "name": "crystal",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "split",
+   "note": "splits a beam into two at +-45 deg, each 60% damage"
+  },
+  "c": {
+   "name": "chasm",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "pass",
+   "note": "ground creatures and the hero can't cross; beams and flyers can"
+  },
+  "f": {
+   "name": "fog well",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "refills fog to density 3 in radius 2 each wave; cap it with light (see terrain.json)"
+  },
+  "h": {
+   "name": "shrine",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "hero-activated; effect per region"
+  },
+  "t": {
+   "name": "emberwood tree",
+   "build": false,
+   "walk": false,
+   "hero": false,
+   "beam": "ignite",
+   "note": "red/amber beam ignites it into a light source that burns out"
+  },
+  "b": {
+   "name": "bell",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "ring",
+   "note": "rings when hit by a beam or the hero: slow pulse"
+  },
+  "i": {
+   "name": "ice path",
+   "build": false,
+   "walk": true,
+   "hero": true,
+   "beam": "pass",
+   "note": "ground creatures +40% speed; red/amber light melts it to slush (-25% speed) for the wave"
+  },
+  "l": {
+   "name": "ruined lamp",
+   "build": false,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "repair for gold into a fixed gold light"
+  },
+  "g": {
+   "name": "moving-lane tile",
+   "build": false,
+   "walk": "scheduled",
+   "hero": "scheduled",
+   "beam": "pass",
+   "note": "walkable only while its lane is open; schedule in map.movingLanes"
+  },
+  "a": {
+   "name": "ash clearing",
+   "build": true,
+   "walk": false,
+   "hero": true,
+   "beam": "pass",
+   "note": "appears where a tree burned out; buildable, +10% range for towers on it"
+  }
+ },
+ "maps": [
+  {
+   "id": "hollow-hills-3",
+   "region": 1,
+   "name": "Standing Stones",
+   "landmark": "Barrow Hill: a grassy mound ringed by three Aurelan standing stones carved with sun-whales",
+   "gimmick": "Two equal routes around Barrow Hill. Shrines (standing stones) light up while the hero stands on one; light herds creatures onto the other route. Teaches herding.",
+   "rows": [
+    "##############~#######~#",
+    "#~######################",
+    "####.................###",
+    "####.................###",
+    "####..#####h#######..###",
+    "####..##LLLLLLLL###..###",
+    "S.....##LLLLLLLLh##....E",
+    "####.###LLLLLLLL###.####",
+    "####.#######h######.####",
+    "##~#.##############.####",
+    "####................####",
+    "########################",
+    "~########~#############~"
+   ],
+   "movingLanes": [],
+   "shrine": {
+    "id": "standingStone",
+    "effect": "while the hero stands on it 40 ticks+, it lights radius 2 at level 2 (gold); 2 lit stones at once = Old Song: towers +10% damage"
+   },
+   "waveThemes": [
+    "mistling",
+    "skitter",
+    "shellback",
+    "murkwing",
+    "wickthief"
+   ],
+   "hollowbeast": "oldCragmaw",
+   "starChallenge": "Win with creatures never using the north route after wave 5",
+   "width": 24,
+   "height": 13,
+   "spawns": [
+    [
+     0,
+     6
+    ]
+   ],
+   "exit": [
+    23,
+    6
+   ]
+  },
+  {
+   "id": "glasswater-marsh-5",
+   "region": 2,
+   "name": "Reedmother's Mere",
+   "landmark": "A drowned stilt-village in the mere's centre; Nerissa's reed throne rises from it in the boss wave",
+   "gimmick": "Two lift-boardwalks cross the mere. In each build phase the hero can raise or lower one (free); raised = closed. Beams over water make it shine (+1 light) so Glimmerkoi surface. Reed-mirrors bend beams across the water.",
+   "rows": [
+    "########################~#",
+    "##########################",
+    "S.....................####",
+    "#####.wwwwwwwwwwwwww#.####",
+    "#####.wwwfwwwwwwwmww#.####",
+    "#####.ggggggggggggggg.####",
+    "#####.wwwwwwfLwwwwww#.####",
+    "#####.wwmwwwwwwwwwww.....E",
+    "#####.gggggggggggggg.#####",
+    "~####.wwwwwwwwwwfwww.#####",
+    "#####.wwwwwwwwwwwwww.#####",
+    "#####................#####",
+    "##########################",
+    "##~#######################"
+   ],
+   "movingLanes": [
+    {
+     "id": "northWalk",
+     "tiles": "row 5, x 6-20",
+     "control": "player",
+     "default": "open"
+    },
+    {
+     "id": "southWalk",
+     "tiles": "row 8, x 6-19",
+     "control": "player",
+     "default": "closed",
+     "rule": "at least the shore route is always open"
+    }
+   ],
+   "waveThemes": [
+    "mistling",
+    "glimmerkoi",
+    "reedwraith",
+    "twinnie",
+    "lullmother"
+   ],
+   "hollowbeast": "oldGulp",
+   "duskLord": "nerissa",
+   "starChallenge": "Never raise a boardwalk during a wave",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     2
+    ]
+   ],
+   "exit": [
+    25,
+    7
+   ]
+  },
+  {
+   "id": "cinderpine-woods-2",
+   "region": 3,
+   "name": "The Kindling Grove",
+   "landmark": "The Old Charcoal Kiln, a huge mossy brick dome in the SW corner, smoking gently",
+   "gimmick": "Rows of emberwood trees line a 2-wide switchback. A red or amber beam ignites a tree: light level 2, radius 1.5, for 2 waves, then it burns out into an ash clearing (new build spot, +10% range). Burning trees smoke: beams through a smoke tile lose 30%. Hollow-stump fog wells sit in the middle of each row.",
+   "rows": [
+    "########################",
+    "S.....................##",
+    "S.....................##",
+    "#t##t##t##t#ft##t##t..t#",
+    "####################..##",
+    "###...................##",
+    "###..................###",
+    "##t..t##t##tf#t##t##t#tt",
+    "###..###################",
+    "###....................#",
+    "###....................#",
+    "LL###################..E",
+    "LL########t#####t####..~"
+   ],
+   "movingLanes": [],
+   "waveThemes": [
+    "skitter",
+    "ashgrub",
+    "smoulderkin",
+    "gnawler",
+    "veiler"
+   ],
+   "hollowbeast": "sootmother",
+   "starChallenge": "Burn every tree before wave 12",
+   "width": 24,
+   "height": 13,
+   "spawns": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     2
+    ]
+   ],
+   "exit": [
+    23,
+    11
+   ]
+  },
+  {
+   "id": "frostbell-peaks-4",
+   "region": 4,
+   "name": "Bellwalk Pass",
+   "landmark": "The Grandsire Bell, a cracked bronze bell the size of a house, hung in the gate arch",
+   "gimmick": "An icy switchback road; chasms separate the switchbacks, so towers on a ledge hit two lanes while creatures must walk the whole way. Bells at the bends ring when a beam or the hero hits them (40% slow, r2, 10 s cooldown). Red or amber light melts ice to slush. The Avalanche Chute (moving lane) opens at wave 8 and closes at wave 12, shown a wave ahead.",
+   "rows": [
+    "#######################~",
+    "S...iiiiiiiiiiiiiiiiii##",
+    "############g########i##",
+    "####ccccccccgccccccc#ib#",
+    "~###########g########i##",
+    "##iiiiiiiiiiiiiiiiiiii##",
+    "##i#####################",
+    "#bi#cccccccccccccccc####",
+    "##i####################~",
+    "##iiiiiiiiiiiiiiiiiiii##",
+    "##########b###b######ib#",
+    "#####################i##",
+    "LLLL###############....E",
+    "LLLL####################"
+   ],
+   "movingLanes": [
+    {
+     "id": "avalancheChute",
+     "tiles": "column 12, y 2-4",
+     "control": "schedule",
+     "openWaves": [
+      8,
+      9,
+      10,
+      11
+     ],
+     "telegraph": "cracks and falling snow one wave ahead"
+    }
+   ],
+   "waveThemes": [
+    "skitter",
+    "rimeskater",
+    "bellhusher",
+    "shellback",
+    "bulwark"
+   ],
+   "hollowbeast": "whitehorn",
+   "starChallenge": "Ring every bell in one wave",
+   "width": 24,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     1
+    ]
+   ],
+   "exit": [
+    23,
+    12
+   ]
+  },
+  {
+   "id": "sunken-aurelan-1",
+   "region": 5,
+   "name": "The Drowned Causeway",
+   "landmark": "The toppled statue of Castor the Gilded lying across the central island, its lantern hand still raised",
+   "gimmick": "The tide rises on even waves and floods the low causeways (moving lanes), so creatures take the long high roads; on odd waves the short causeways open. Ruined Aurelan lamps on the island can be repaired (40 gold) into fixed gold lights that herd and burn fog. Gilded mirrors at the corners bend beams onto the causeways.",
+   "rows": [
+    "##########################",
+    "S........................#",
+    "#g######################.#",
+    "wgwmwwwwwwwwwwwwwwwwwwww.w",
+    "wggggggggggggggggggggggg.w",
+    "www####################g.w",
+    "www###l####LlLL###l####w.E",
+    "www######l#LLLLl#######w..",
+    "www####################g.w",
+    "wggggggggggggggggggggggg.w",
+    "wgwwwwwwwwwwwwwwwwwwwwmw.w",
+    "#g######################.#",
+    "S........................#",
+    "##########################"
+   ],
+   "movingLanes": [
+    {
+     "id": "tideNorth",
+     "tiles": "causeway y=4",
+     "control": "schedule",
+     "openWaves": "odd",
+     "telegraph": "water line marks on the pillars"
+    },
+    {
+     "id": "tideSouth",
+     "tiles": "causeway y=9",
+     "control": "schedule",
+     "openWaves": "odd"
+    }
+   ],
+   "waveThemes": [
+    "shellback",
+    "gildling",
+    "lampwight",
+    "slipshade",
+    "hushmender"
+   ],
+   "hollowbeast": "tollshell",
+   "starChallenge": "Repair all 6 lamps",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     12
+    ]
+   ],
+   "exit": [
+    25,
+    6
+   ]
+  },
+  {
+   "id": "starfall-crater-3",
+   "region": 6,
+   "name": "The Splintered Bowl",
+   "landmark": "The Starfall Observatory on the crater rim; the Beacon you defend sits on the crater's central island",
+   "gimmick": "The village is in the middle: four rim gates spiral inward and cross a fissure ring (chasm) only by two stone necks. Crystals split beams in two. Every 5th wave a falling star lands on a marked tile (shown a wave ahead) and becomes a new crystal, or crushes a tower there if you leave it.",
+   "rows": [
+    "~~~~~~~~####S####~~~~~~~~",
+    "~~~~~#######.#######~~~~~",
+    "~~~#########.#########~~~",
+    "~~###........##########~~",
+    "~####.######.##x########~",
+    "~####.#xcccc.cccc#######~",
+    "#####.##cc#..##cc####f###",
+    "S.....##cc##E##cc##.....S",
+    "###f####cc##..#cc##.#####",
+    "~#######cccc.ccccx#.####~",
+    "~########x##.######.####~",
+    "~~##########........###~~",
+    "~~~#########.#########~~~",
+    "~~~~~#######.#######~~~~~",
+    "~~~~~~~~####S####~~~~~~~~"
+   ],
+   "movingLanes": [],
+   "events": [
+    {
+     "id": "starfall",
+     "everyWaves": 5,
+     "effect": "marked buildable tile becomes a crystal; a tower on it is returned to hand at full value"
+    }
+   ],
+   "waveThemes": [
+    "murkwing",
+    "prismite",
+    "starlingEcho",
+    "slipshade",
+    "sootflock"
+   ],
+   "hollowbeast": "gloamcarapace",
+   "starChallenge": "Kill 30 creatures with split beams",
+   "width": 25,
+   "height": 15,
+   "spawns": [
+    [
+     12,
+     0
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     24,
+     7
+    ],
+    [
+     12,
+     14
+    ]
+   ],
+   "exit": [
+    12,
+    7
+   ]
+  },
+  {
+   "id": "hushlands-1",
+   "region": 7,
+   "name": "The Drift",
+   "landmark": "Morrow's sunken eye glows far below the fog sea, pulsing like a slow heartbeat",
+   "gimmick": "Islands of rock in an open fog sea. The straight Drift Lane always exists; two looping drift lanes (moving lanes) open and close each wave on the seeded schedule, shown a wave ahead, so your kill zones must be rebuilt as the fog moves. Every 3rd wave Morrow breathes: fog tide +2 everywhere.",
+   "rows": [
+    "wwwwwwwwwwwwwwwwwwwwwwwwww",
+    "ww#####wwwwwwwwwww######ww",
+    "ww##f##ggggggggggg###f##ww",
+    "ww#####gw######wwg######ww",
+    "ww#####gw###f##wwg######ww",
+    "wwwwwwwgw######wwgwwwwwwww",
+    "S........................E",
+    "wwwwwwwwwgwwwwwwwwgwwwwwww",
+    "wwwwwwwwwgw######wgwwwwwww",
+    "www######gw##f###wg#####ww",
+    "www######gw######wg#####ww",
+    "www##f###gggggggggg##f##ww",
+    "www######wwwwwwwwww#####ww",
+    "wwwwwwwwwwwwwwwwwwwwwwwwww"
+   ],
+   "movingLanes": [
+    {
+     "id": "northDrift",
+     "control": "seeded",
+     "rule": "each wave 50% open, never closed 3 waves in a row"
+    },
+    {
+     "id": "southDrift",
+     "control": "seeded",
+     "rule": "opposite of northDrift on 70% of waves"
+    }
+   ],
+   "waveThemes": [
+    "all"
+   ],
+   "finalBoss": "morrowDreaming",
+   "mode": "endless",
+   "starChallenge": "Reach wave 30",
+   "width": 26,
+   "height": 14,
+   "spawns": [
+    [
+     0,
+     6
+    ]
+   ],
+   "exit": [
+    25,
+    6
+   ]
+  }
+ ]
+}

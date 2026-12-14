@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "units": "damage in HP, cooldown in ticks (20/s), range in tile units (1000 = 1 tile), cost in gold",
+  "inRunRanks": {
+    "note": "Rank I-III bought with gold during a night (the L1-L3 visuals in design). Separate from meta Level.",
+    "costMult_bp": [10000, 10000, 17500],
+    "damageMult_bp": [10000, 18000, 32000],
+    "rangeAdd": [0, 500, 1000]
+  },
+  "metaLevel": {
+    "min": 1,
+    "max": 15,
+    "maxByLighthouse": "lighthouseLevel + 5",
+    "damageMult_bp": { "type": "linear", "a": 10000, "b": 600, "x0": 1, "note": "+6% per level, L15 = 1.84x" },
+    "perks": {
+      "5": "rangeBonus +250",
+      "10": "pick 1 of 2 tower talents (options, not stats)",
+      "15": "visual crown + second talent slot"
+    },
+    "upgradeCost": {
+      "coins": { "type": "exp", "a": 50, "b": 1.5, "x0": 2, "round": 5 },
+      "shards": { "type": "exp", "a": 5, "b": 1.4, "x0": 2, "round": 1 },
+      "timerSeconds": { "type": "exp", "a": 120, "b": 1.7, "x0": 2, "round": 60, "max": 86400 },
+      "note": "Cost to go from level x-1 to x. Tables in systems-spec.md section 9."
+    }
+  },
+  "towers": [
+    { "id": "beacon", "house": "aldervane", "color": "gold", "role": "single", "attack": "hitscan", "cost": 50, "damage": 12, "cooldown": 10, "range": 3000, "paints": true, "unlock": { "lighthouse": 1 } },
+    { "id": "flare", "house": "brannock", "color": "red", "role": "splash", "attack": "lob", "cost": 75, "damage": 18, "splashRadius": 1000, "travelTicks": 10, "cooldown": 24, "range": 3500, "paints": false, "unlock": { "lighthouse": 1 } },
+    { "id": "prism", "house": "vantry", "color": "blue", "role": "slow", "attack": "cone", "cost": 60, "damage": 4, "cooldown": 5, "range": 2500, "slow_bp": 3000, "slowTicks": 20, "paints": true, "unlock": { "lighthouse": 1 } },
+    { "id": "sunburst", "house": "aldervane", "color": "gold", "role": "antiArmor", "attack": "pulse", "cost": 80, "damage": 40, "cooldown": 30, "range": 2000, "armorShred": 2, "ignoresArmor": true, "paints": true, "unlock": { "lighthouse": 2 } },
+    { "id": "sparkcoil", "house": "elsmere", "color": "violet", "mixed": true, "role": "chain", "attack": "chain", "cost": 90, "damage": 20, "chainJumps": 4, "chainFalloff_bp": 8000, "cooldown": 20, "range": 3000, "paints": true, "unlock": { "lighthouse": 3 } },
+    { "id": "bellows", "house": "thornwood", "color": "green", "mixed": true, "role": "fogClear", "attack": "cone", "cost": 70, "damage": 3, "cooldown": 10, "range": 2500, "fogBurnBonus": 1, "revealsHidden": true, "lightLevelBonus": 1, "paints": true, "unlock": { "lighthouse": 4 } }
+  ],
+  "comboTowers": {
+    "note": "Built in-run by upgrading a tower that stands on a mixed tile you have the colours for. No separate meta level: level = average of parent towers' meta levels (rounded down). Keeps the grind to the 6 base towers.",
+    "list": [
+      { "id": "amberKiln", "mix": ["red", "gold"], "effect": "burn spreads on death", "cost": 140 },
+      { "id": "twilightLens", "mix": ["red", "blue"], "effect": "slow + damage over time", "cost": 140 },
+      { "id": "verdantLamp", "mix": ["blue", "gold"], "effect": "armor weaken", "cost": 140 },
+      { "id": "dawnheart", "mix": ["gold", "red", "blue"], "effect": "reveal, bonus damage, boss stagger, enables Waking", "cost": 260 }
+    ]
+  },
+  "mythicTowers": {
+    "note": "Paid with Glory in-run. Unlocked at House Renown 10 for that House's patron. Level = floor(renown/2) capped at 15. Renown is never sold, so Mythic power is earned only.",
+    "list": [
+      { "id": "dawnColossus", "patron": "solenne", "role": "walks the path, burns" },
+      { "id": "cinderDrake", "patron": "vharak", "role": "fire cones" },
+      { "id": "glassSphinx", "patron": "ilyth", "role": "bouncing beams" },
+      { "id": "elderTreant", "patron": "bramm", "role": "blocks path for 8 s" },
+      { "id": "starOracle", "patron": "oruun", "role": "marks: all towers +20% vs marked" }
+    ]
+  },
+  "mainBase": {
+    "id": "villageLantern",
+    "note": "The main base. It fights a little so a single leak near the gate isn't helpless. Aidan's rule: only the hero and the main base fight without a tower.",
+    "damage": { "type": "linear", "a": 8, "b": 2, "x0": 1, "var": "lighthouseLevel" },
+    "cooldown": 10,
+    "range": 2000,
+    "paints": false,
+    "versusHp": 50
+  },
+  "targeting": ["first", "last", "close", "strong", "brightest"],
+  "newTowerCadence": "1 per month; early access for gems, earnable by play after ~4 weeks"
+}

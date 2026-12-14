@@ -1,0 +1,103 @@
+{
+ "version": 1,
+ "tickRate": 20,
+ "note": "Rules for map features in maps.json legend. Ticks at 20/s.",
+ "features": {
+  "shrine": {
+   "activateTicks": 40,
+   "lightLevel": 2,
+   "radius": 2,
+   "colour": "hero House",
+   "variants": {
+    "1": "Standing Stone: 2 lit at once = towers +10% damage",
+    "2": "Heron Post: while held, water within r3 shines (+1 light)",
+    "3": "Charcoal Altar: ignites every tree r2 at once (they burn out together)",
+    "4": "Bell Rope: the hero rings all bells on the map once per wave",
+    "5": "Throne Step: next lamp repair is free",
+    "6": "Star Plinth: rotate one crystal 45 deg",
+    "7": "Driftstone: hold to keep the current lanes for one more wave"
+   }
+  },
+  "fogWell": {
+   "refillRadius": 2,
+   "refillTo": 3,
+   "capRule": "lit at level 2+ for 60 ticks during a wave caps it for the rest of that wave",
+   "capGlow": 15
+  },
+  "water": {
+   "shine": "+1 light level on water tiles a beam crosses",
+   "beamContinues": true
+  },
+  "mirror": {
+   "bend": 90,
+   "damageAfterBend_bp": 9000,
+   "heroRotate": "build phase only, free"
+  },
+  "crystal": {
+   "split": "two beams at +-45 deg",
+   "eachDamage_bp": 6000
+  },
+  "chasm": {
+   "groundBlocked": true,
+   "heroBlocked": true,
+   "beamsPass": true,
+   "flyersPass": true
+  },
+  "emberwoodTree": {
+   "igniteBy": [
+    "red",
+    "amber",
+    "white"
+   ],
+   "igniteTicks": 40,
+   "lightLevel": 2,
+   "radius": 1.5,
+   "burnsWaves": 2,
+   "becomes": "ash",
+   "smoke": {
+    "beamLoss_bp": 3000
+   }
+  },
+  "ash": {
+   "buildable": true,
+   "towerRange_bp": 11000
+  },
+  "bell": {
+   "ringBy": [
+    "any beam",
+    "hero contact"
+   ],
+   "slow_bp": 4000,
+   "radius": 2,
+   "durationTicks": 60,
+   "cooldownTicks": 200
+  },
+  "ice": {
+   "creatureSpeed_bp": 14000,
+   "meltBy": [
+    "red",
+    "amber"
+   ],
+   "meltTicks": 60,
+   "slushSpeed_bp": 7500,
+   "refreezes": "next wave"
+  },
+  "ruinedLamp": {
+   "repairGold": 40,
+   "lightLevel": 2,
+   "radius": 2,
+   "colour": "gold",
+   "herds": true,
+   "canBeTakenByLampwight": "only while unrepaired"
+  },
+  "movingLane": {
+   "telegraph": "always shown one wave ahead in the wave preview card",
+   "flowField": "recompute when a lane opens or closes",
+   "safety": "a lane never closes under a creature; it closes after the last creature leaves"
+  },
+  "landmark": {
+   "blocksBeams": true,
+   "note": "one per map, big set-piece art"
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Lanternfall",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Lanternfall": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "LanternfallServer": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "LanternfallClient": { "$path": "src/client" }
+      }
+    }
+  }
+}

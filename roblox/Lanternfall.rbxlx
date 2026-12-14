@@ -1,0 +1,3697 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX00000001"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX00000002"><Properties><string name="Name">Lighting</string><token name="Technology">4</token></Properties></Item><Item class="ReplicatedStorage" referent="RBX0000000C"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX0000000B"><Properties><string name="Name">Lanternfall</string></Properties><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">Colors</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Colors.luau — light colours and beam mixes (ported from prototype/src/sim/colors.ts).
+
+	Each light colour is one bit, so a tile can hold several beams as a 3-bit mask:
+	  Gold = 1, Red = 2, Blue = 4
+	Two or three colours on the same tile make a "mix" that gives creatures standing there
+	an extra effect (see Sim.fireTowers).
+]]
+
+local Colors = {}
+
+Colors.Gold = 1
+Colors.Red = 2
+Colors.Blue = 4
+
+Colors.ALL = { Colors.Gold, Colors.Red, Colors.Blue }
+
+Colors.NAMES = {
+	[1] = "Gold",
+	[2] = "Red",
+	[4] = "Blue",
+} :: { [number]: string }
+
+export type Mix = "none" | "violet" | "amber" | "green" | "white"
+
+--- What a creature standing on a tile with this beam mask suffers.
+function Colors.mixOf(mask: number): Mix
+	local m = bit32.band(mask, 7)
+	if m == 6 then -- Red + Blue
+		return "violet" -- slow + damage over time
+	elseif m == 3 then -- Red + Gold
+		return "amber" -- kindled: bursts into flame on death
+	elseif m == 5 then -- Blue + Gold
+		return "green" -- armour shred
+	elseif m == 7 then
+		return "white" -- bonus damage, reveals Veilers, staggers bosses
+	end
+	return "none"
+end
+
+--- Higher = stronger mix. Used to fire a "mix" event only when a creature enters a stronger mix.
+Colors.MIX_PRIORITY = {
+	none = 0,
+	violet = 1,
+	amber = 1,
+	green = 1,
+	white = 2,
+} :: { [string]: number }
+
+return Colors
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Config.luau — ALL balance numbers for the Roblox MVP.
+
+	Ported from prototype/src/sim/data.ts so both versions play the same. To tune the game,
+	change numbers here and press Play in Studio. Nothing else should hold magic numbers.
+
+	Units reminder (see Fixed.luau): range/light in units (1 tile = 1024), hp x100,
+	speeds in units per tick, durations in ticks (20 per second).
+]]
+
+local Fixed = require(script.Parent.Fixed)
+local Colors = require(script.Parent.Colors)
+
+local tiles = Fixed.tiles
+local secs = Fixed.secs
+local tilesPerSec = Fixed.tilesPerSec
+
+local Config = {}
+
+-- ============================================================ towers
+
+export type TowerKind = "beacon" | "ember" | "prism"
+
+export type TowerDef = {
+	kind: TowerKind,
+	name: string,
+	blurb: string,
+	color: number, -- Colors.Gold / Red / Blue
+	cost: number,
+	range: number, -- targeting range in units; also the tower's light radius
+	damage: number, -- per tick, hp x100
+	armorPierce: number, -- percent of armour ignored
+	slow: number, -- percent slow while the beam is on the target
+	upgradeCosts: { number }, -- cost of level 2, level 3
+}
+
+Config.MAX_LEVEL = 3
+Config.LEVEL_DAMAGE_PCT = 160 -- each level above 1 multiplies damage by 160%
+Config.LEVEL_RANGE_BONUS = tiles(0.5) -- and adds half a tile of range
+
+Config.TOWERS = {
+	beacon = {
+		kind = "beacon",
+		name = "Gold Beacon",
+		blurb = "Steady gold beam. Pierces half of armour.",
+		color = Colors.Gold,
+		cost = 50,
+		range = tiles(3),
+		damage = 110,
+		armorPierce = 50,
+		slow = 0,
+		upgradeCosts = { 55, 90 },
+	},
+	ember = {
+		kind = "ember",
+		name = "Ember Lens",
+		blurb = "Short, hot red beam. Big single-target damage.",
+		color = Colors.Red,
+		cost = 65,
+		range = tiles(2.5),
+		damage = 190,
+		armorPierce = 0,
+		slow = 0,
+		upgradeCosts = { 70, 110 },
+	},
+	prism = {
+		kind = "prism",
+		name = "Frost Prism",
+		blurb = "Long cold blue beam. Weak, but slows by 30%.",
+		color = Colors.Blue,
+		cost = 55,
+		range = tiles(3.5),
+		damage = 55,
+		armorPierce = 0,
+		slow = 30,
+		upgradeCosts = { 60, 95 },
+	},
+} :: { [string]: TowerDef }
+
+--- Display order for the build bar (keys 1, 2, 3).
+Config.TOWER_ORDER = { "beacon", "ember", "prism" } :: { TowerKind }
+
+Config.TOWER_FOR_COLOR = {
+	[Colors.Gold] = "beacon",
+	[Colors.Red] = "ember",
+	[Colors.Blue] = "prism",
+} :: { [number]: TowerKind }
+
+-- ============================================================ hero
+
+--[[
+	Every player has exactly ONE hero: their own Roblox avatar ("the Keeper").
+	It is the only thing on the field that fights besides towers and the base.
+	It auto-attacks the nearest visible creature in reach and its lantern lights the fog.
+	Placeholder stats until systems/config/heroes.json is final.
+]]
+Config.HERO = {
+	name = "The Keeper",
+	range = tiles(1.6), -- attack reach, units
+	light = tiles(2), -- lantern light radius, units
+	damage = 150, -- per tick at wave 1, hp x100
+	damagePerWavePct = 10, -- +10% of base per wave
+	armorPierce = 25,
+	walkSpeedStuds = 22, -- Roblox Humanoid.WalkSpeed while on the board
+}
+
+-- ============================================================ enemies
+
+export type EnemyKind = "mistling" | "skitter" | "shellback" | "twinnie" | "twinlet" | "veiler" | "hollowbeast" | "cragmaw"
+
+export type EnemyDef = {
+	kind: EnemyKind,
+	name: string,
+	hp: number, -- x100
+	speed: number, -- units per tick
+	armor: number, -- percent damage reduction
+	bounty: number, -- gold on kill
+	lives: number, -- lives lost if it reaches the gate
+	hidden: boolean, -- needs 2 overlapping lights (or white light) to be targeted
+	boss: boolean,
+	splitInto: EnemyKind?,
+	size: number, -- render size in tiles (Roblox only)
+}
+
+local function enemy(kind: EnemyKind, name: string, hp: number, tps: number, armor: number, bounty: number, lives: number, hidden: boolean, boss: boolean, splitInto: EnemyKind?, size: number): EnemyDef
+	return {
+		kind = kind,
+		name = name,
+		hp = hp * Fixed.HP_SCALE,
+		speed = tilesPerSec(tps),
+		armor = armor,
+		bounty = bounty,
+		lives = lives,
+		hidden = hidden,
+		boss = boss,
+		splitInto = splitInto,
+		size = size,
+	}
+end
+
+--                                kind           name            hp   tiles/s armor bounty lives hidden boss  splits    size
+Config.ENEMIES = {
+	mistling = enemy("mistling", "Mistling", 40, 1.5, 0, 2, 1, false, false, nil, 0.44),
+	skitter = enemy("skitter", "Skitter", 26, 2.6, 0, 2, 1, false, false, nil, 0.36),
+	shellback = enemy("shellback", "Shellback", 75, 1.1, 60, 4, 1, false, false, nil, 0.56),
+	twinnie = enemy("twinnie", "Twinnie", 50, 1.4, 0, 2, 1, false, false, "twinlet", 0.5),
+	twinlet = enemy("twinlet", "Twinlet", 20, 1.9, 0, 1, 1, false, false, nil, 0.3),
+	veiler = enemy("veiler", "Veiler", 38, 1.6, 0, 4, 1, true, false, nil, 0.42),
+	hollowbeast = enemy("hollowbeast", "Hollowbeast", 650, 1.0, 20, 40, 5, false, true, nil, 0.84),
+	cragmaw = enemy("cragmaw", "Old Cragmaw", 2000, 0.75, 30, 0, 20, false, true, nil, 1.04),
+} :: { [string]: EnemyDef }
+
+--- Enemy hp multiplier (percent) for a 1-based wave number.
+function Config.waveHpPct(wave: number): number
+	local w = wave - 1
+	return 100 + 20 * w + math.floor((16 * w * w) / 10)
+end
+
+-- ============================================================ waves
+
+export type SpawnGroup = { kind: EnemyKind, count: number, every: number, delay: number }
+export type WaveDef = { theme: string, groups: { SpawnGroup } }
+
+local function g(kind: EnemyKind, count: number, everySecs: number, delaySecs: number?): SpawnGroup
+	return { kind = kind, count = count, every = secs(everySecs), delay = secs(delaySecs or 0) }
+end
+
+--- One "night" on Hollow Hills: 15 waves, boss every 5th, Dusk Lord at the end.
+Config.WAVES = {
+	{ theme = "Mistlings", groups = { g("mistling", 10, 1.6) } },
+	{ theme = "Skitters (fast)", groups = { g("skitter", 12, 1.1) } },
+	{ theme = "Mixed swarm", groups = { g("mistling", 10, 1.2), g("skitter", 8, 1.2, 5) } },
+	{ theme = "Shellbacks (armoured)", groups = { g("shellback", 9, 2), g("mistling", 6, 1.5, 3) } },
+	{ theme = "BOSS: Hollowbeast", groups = { g("mistling", 12, 1), g("hollowbeast", 1, 1, 6) } },
+	{ theme = "Twinnies (split)", groups = { g("twinnie", 12, 1.4) } },
+	{ theme = "Veilers (hidden in fog)", groups = { g("veiler", 10, 1.4), g("mistling", 8, 1.2, 4) } },
+	{ theme = "Shellbacks + Skitters", groups = { g("shellback", 10, 1.6), g("skitter", 14, 0.8, 3) } },
+	{ theme = "Mixed horde", groups = { g("twinnie", 10, 1.2), g("veiler", 8, 1.5, 3), g("mistling", 12, 0.8, 6) } },
+	{ theme = "BOSS: two Hollowbeasts", groups = { g("shellback", 10, 1.3), g("hollowbeast", 2, 5, 5) } },
+	{ theme = "Deep fog: Veilers", groups = { g("veiler", 16, 1), g("shellback", 8, 1.6, 4) } },
+	{ theme = "Deep fog: Twinnie rush", groups = { g("twinnie", 16, 0.9), g("skitter", 16, 0.6, 5) } },
+	{ theme = "Deep fog: everything", groups = { g("shellback", 12, 1.1), g("veiler", 12, 1.1, 2), g("twinnie", 12, 1.1, 4) } },
+	{ theme = "Deep fog: the long dark", groups = { g("skitter", 24, 0.5), g("shellback", 14, 1, 3), g("hollowbeast", 2, 6, 8) } },
+	{ theme = "DUSK LORD: Old Cragmaw", groups = { g("mistling", 20, 0.6), g("cragmaw", 1, 1, 5), g("veiler", 12, 1, 8) } },
+} :: { WaveDef }
+
+--- From this wave on it is "deep fog": every light shrinks by one tile.
+Config.DEEP_FOG_FROM_WAVE = 11
+Config.DEEP_FOG_LIGHT_PENALTY = tiles(1)
+
+-- ============================================================ economy & pacing (pacing.md)
+
+Config.START_GOLD = 120
+Config.START_LIVES = 20
+Config.FIRST_BUILD_TICKS = secs(30)
+Config.BUILD_TICKS = secs(10)
+Config.CALL_EARLY_GOLD_PER_SEC = 1 -- gold per whole second skipped when calling a wave early
+
+--[[
+	Calling the next wave WHILE a wave is still running (Aidan's rule, Dec 2026):
+	  * normally only when this many creatures or fewer are left (on the field + not yet spawned);
+	  * after the first FREE_CALL_AFTER_WAVE waves (so from wave 11 on), once the CURRENT wave has
+	    run for FREE_CALL_AFTER_SECS, the next wave can be called whatever the enemy count.
+	Calling early pays the current wave's end-of-wave gold right away.
+]]
+Config.EARLY_CALL_MAX_ENEMIES = 5
+Config.FREE_CALL_AFTER_WAVE = 10
+Config.FREE_CALL_AFTER_SECS = 300
+Config.WAVE_BONUS_BASE = 10
+Config.WAVE_BONUS_PER_WAVE = 2
+Config.INTEREST_PCT = 5 -- "Lantern Oil": interest on banked gold after each wave
+Config.INTEREST_CAP = 50
+Config.KEEPER_COST = 50 -- "Wick-keepers" (workers)
+Config.KEEPER_GOLD = 7 -- gold per keeper per wave cleared
+Config.KEEPER_CAP = 8
+Config.SELL_PCT_BUILD = 100
+Config.SELL_PCT_WAVE = 70
+Config.PICK_AFTER_WAVES = { 3, 6, 9, 12 } -- after clearing these waves, pick 1 of 3
+
+-- ============================================================ mixes
+
+Config.VIOLET_SLOW = 40 -- percent
+Config.VIOLET_DOT = 60 -- hp x100 per tick
+Config.VIOLET_TICKS = secs(1.5)
+Config.AMBER_TICKS = secs(2) -- "kindled" lasts this long after leaving the mix
+Config.AMBER_BURST_DAMAGE = 18 * Fixed.HP_SCALE -- scaled by wave hp pct
+Config.AMBER_BURST_RADIUS = tiles(1.5)
+Config.GREEN_TICKS = secs(2)
+Config.GREEN_BONUS_PCT = 15
+Config.WHITE_BONUS_PCT = 50
+Config.STAGGER_TICKS = secs(0.75)
+Config.STAGGER_COOLDOWN = secs(4)
+
+-- ============================================================ boons (run upgrades)
+
+export type BoonDef = {
+	id: string,
+	name: string,
+	text: string,
+	needs: number?, -- only offered once you own this colour
+	stacks: boolean, -- can be picked more than once
+}
+
+Config.BOONS = {
+	goldPower = { id = "goldPower", name = "Burnished Gold", text = "Gold beams deal +30% damage.", needs = Colors.Gold, stacks = true },
+	redPower = { id = "redPower", name = "Forge Heat", text = "Red beams deal +30% damage.", needs = Colors.Red, stacks = true },
+	bluePower = { id = "bluePower", name = "Ground Lenses", text = "Blue beams deal +30% damage.", needs = Colors.Blue, stacks = true },
+	longWicks = { id = "longWicks", name = "Long Wicks", text = "All towers +0.5 tile range and light.", needs = nil, stacks = false },
+	oilReserves = { id = "oilReserves", name = "Oil Reserves", text = "Lantern Oil interest cap +40.", needs = nil, stacks = true },
+	thrift = { id = "thrift", name = "Delver Thrift", text = "New towers cost 15% less.", needs = nil, stacks = false },
+	spareLives = { id = "spareLives", name = "Second Gate", text = "Gain 5 lives.", needs = nil, stacks = true },
+	bounty = { id = "bounty", name = "Ember Bounty", text = "+1 gold for every creature killed.", needs = nil, stacks = true },
+	keeperGuild = { id = "keeperGuild", name = "Keeper Guild", text = "Wick-keepers make +3 gold each.", needs = nil, stacks = false },
+} :: { [string]: BoonDef }
+
+--- Fixed order so the 1-of-3 roll is deterministic (Luau table iteration order is not).
+Config.BOON_ORDER = { "goldPower", "redPower", "bluePower", "longWicks", "oilReserves", "thrift", "spareLives", "bounty", "keeperGuild" }
+
+Config.BOON_POWER_PCT = 30
+Config.THRIFT_PCT = 15
+Config.OIL_RESERVES_CAP = 40
+Config.KEEPER_GUILD_GOLD = 3
+
+-- ============================================================ map
+
+--[[
+	Hollow Hills: Wickhall Gate. 18 x 9 tiles.
+	S spawn, E exit (the village gate = main base), '.' path, '#' buildable ground, '~' rocks.
+]]
+Config.MAP = {
+	id = "hollow-hills-1",
+	name = "Hollow Hills: Wickhall Gate",
+	rows = {
+		"##################",
+		"S.....############",
+		"#####.###...####~#",
+		"#~###.###.#.######",
+		"#####.....#.######",
+		"###########.....##",
+		"####~##########.##",
+		"###############..E",
+		"######~###########",
+	},
+}
+
+-- ============================================================ Roblox-only settings
+
+Config.TILE_STUDS = 8 -- size of one tile in studs (avatar is ~5 studs tall)
+Config.SPEEDS = { 1, 2, 3 } -- game speed options; 3x needs the Swift Night pass (stub)
+Config.MAX_ACTIONS_PER_SECOND = 15 -- per player, anti-spam
+Config.STATE_SEND_INTERVAL = 0.2 -- seconds between HUD snapshots to clients
+
+--[[
+	Monetization stubs. Create these in the Creator Dashboard
+	(Monetization > Passes / Developer Products), then paste the numeric ids here.
+	While an id is 0, buying it in Studio just grants it for free so you can test the flow.
+	Live servers ignore id-0 items.
+]]
+export type ShopItem = { key: string, kind: "pass" | "product", id: number, name: string, text: string, priceHint: number }
+
+Config.SHOP = {
+	{ key = "vip", kind = "pass", id = 0, name = "Lantern VIP", text = "+50 gold at the start of every night you join.", priceHint = 149 },
+	{ key = "swift", kind = "pass", id = 0, name = "Swift Night", text = "Unlocks 3x game speed.", priceHint = 99 },
+	{ key = "oilFlask", kind = "product", id = 0, name = "Oil Flask", text = "+100 gold right now (shared).", priceHint = 25 },
+	{ key = "secondGate", kind = "product", id = 0, name = "Second Gate", text = "+5 lives right now.", priceHint = 35 },
+} :: { ShopItem }
+
+Config.VIP_NIGHT_GOLD = 50
+Config.OIL_FLASK_GOLD = 100
+Config.SECOND_GATE_LIVES = 5
+
+return Config
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">Fixed</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Fixed.luau — fixed-point units for the simulation (ported from prototype/src/sim/fixed.ts).
+
+	The sim keeps all game state in whole numbers so it behaves the same on every machine:
+	  * 1 tile   = 1024 "units"   (positions)
+	  * hit points are stored x100  (HP_SCALE)
+	  * 20 ticks per second         (TICK_RATE)
+
+	Tile indexes are 0-based everywhere in the sim:  index = y * width + x
+]]
+
+local Fixed = {}
+
+Fixed.TICK_RATE = 20
+Fixed.TILE = 1024
+Fixed.HALF_TILE = 512
+Fixed.HP_SCALE = 100
+
+--- Seconds -> ticks (rounded). Only for constant data.
+function Fixed.secs(s: number): number
+	return math.round(s * Fixed.TICK_RATE)
+end
+
+--- Tiles -> units (rounded). Only for constant data.
+function Fixed.tiles(t: number): number
+	return math.round(t * Fixed.TILE)
+end
+
+--- Tiles per second -> units per tick (rounded).
+function Fixed.tilesPerSec(t: number): number
+	return math.round((t * Fixed.TILE) / Fixed.TICK_RATE)
+end
+
+--- Integer percentage of a value, rounded down.
+function Fixed.pct(value: number, percent: number): number
+	return math.floor((value * percent) / 100)
+end
+
+--- Unit position of the centre of tile column/row `t`.
+function Fixed.tileCenter(t: number): number
+	return t * Fixed.TILE + Fixed.HALF_TILE
+end
+
+--- Tile column/row that contains unit position `u`.
+function Fixed.toTile(u: number): number
+	return math.floor(u / Fixed.TILE)
+end
+
+return Fixed
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">Map</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Map.luau — map parsing and the flow field (ported from prototype/src/sim/map.ts).
+
+	Legend: S spawn, E exit (village gate), '.' path, '#' buildable ground, '~' rocks.
+
+	Creatures never path-find. One breadth-first search from the exit gives every path tile
+	its distance to the exit and the next tile to step to. A creature just reads its tile.
+	(Later, for mazing: rebuild the field when towers block tiles.)
+
+	All tile indexes are 0-based: index = y * width + x.
+]]
+
+local Map = {}
+
+Map.Tile = {
+	Ground = 0,
+	Path = 1,
+	Rock = 2,
+}
+
+export type MapDef = { id: string, name: string, rows: { string } }
+
+export type FlowField = {
+	dist: { [number]: number }, -- steps to the exit, or -1 if unreachable
+	nextTile: { [number]: number }, -- index of the next tile toward the exit, or -1
+}
+
+export type GameMap = {
+	id: string,
+	name: string,
+	width: number,
+	height: number,
+	tiles: { [number]: number }, -- Map.Tile value per tile index
+	spawn: number,
+	exit: number,
+	flow: FlowField,
+}
+
+--- BFS from the exit over walkable tiles. Neighbour order is fixed (up, right, down, left).
+function Map.buildFlowField(width: number, height: number, walkable: (number) -> boolean, exit: number): FlowField
+	local n = width * height
+	local dist: { [number]: number } = {}
+	local nextTile: { [number]: number } = {}
+	for i = 0, n - 1 do
+		dist[i] = -1
+		nextTile[i] = -1
+	end
+
+	local queue: { number } = { exit }
+	local head = 1
+	dist[exit] = 0
+	while head <= #queue do
+		local cur = queue[head]
+		head += 1
+		local cx = cur % width
+		local cy = (cur - cx) // width
+		local d = dist[cur] + 1
+		local neighbours = {
+			if cy > 0 then cur - width else -1,
+			if cx < width - 1 then cur + 1 else -1,
+			if cy < height - 1 then cur + width else -1,
+			if cx > 0 then cur - 1 else -1,
+		}
+		for _, nb in neighbours do
+			if nb >= 0 and dist[nb] == -1 and walkable(nb) then
+				dist[nb] = d
+				nextTile[nb] = cur
+				table.insert(queue, nb)
+			end
+		end
+	end
+	return { dist = dist, nextTile = nextTile }
+end
+
+--- Turns a MapDef (rows of characters) into a GameMap. Errors with a clear message on bad maps.
+function Map.parse(def: MapDef): GameMap
+	local height = #def.rows
+	assert(height > 0, `Map {def.id}: no rows`)
+	local width = #def.rows[1]
+	assert(width > 0, `Map {def.id}: empty first row`)
+
+	local tiles: { [number]: number } = {}
+	local spawn = -1
+	local exit = -1
+
+	for y = 0, height - 1 do
+		local row = def.rows[y + 1]
+		assert(#row == width, `Map {def.id}: row {y} is {#row} wide, expected {width}`)
+		for x = 0, width - 1 do
+			local i = y * width + x
+			local ch = string.sub(row, x + 1, x + 1)
+			if ch == "#" then
+				tiles[i] = Map.Tile.Ground
+			elseif ch == "~" then
+				tiles[i] = Map.Tile.Rock
+			elseif ch == "." then
+				tiles[i] = Map.Tile.Path
+			elseif ch == "S" then
+				assert(spawn < 0, `Map {def.id}: more than one spawn`)
+				spawn = i
+				tiles[i] = Map.Tile.Path
+			elseif ch == "E" then
+				assert(exit < 0, `Map {def.id}: more than one exit`)
+				exit = i
+				tiles[i] = Map.Tile.Path
+			else
+				error(`Map {def.id}: unknown tile '{ch}' at {x},{y}`)
+			end
+		end
+	end
+
+	assert(spawn >= 0, `Map {def.id}: no spawn (S)`)
+	assert(exit >= 0, `Map {def.id}: no exit (E)`)
+
+	local flow = Map.buildFlowField(width, height, function(i: number): boolean
+		return tiles[i] == Map.Tile.Path
+	end, exit)
+	assert(flow.dist[spawn] >= 0, `Map {def.id}: spawn cannot reach the exit`)
+
+	return { id = def.id, name = def.name, width = width, height = height, tiles = tiles, spawn = spawn, exit = exit, flow = flow }
+end
+
+return Map
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Net.luau — the RemoteEvents between server and clients, in one place.
+
+	  Action  client -> server   { type = "build" | "upgrade" | ... }   (server validates everything)
+	  Shop    client -> server   itemKey: string                         (asks the server to prompt a purchase)
+	  State   server -> client   HUD snapshot table, ~5 times per second
+	  Toast   server -> client   (text: string, colorHex: string?)
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local FOLDER_NAME = "LanternfallRemotes"
+local NAMES = { "Action", "Shop", "State", "Toast" }
+
+export type Remotes = {
+	Action: RemoteEvent,
+	Shop: RemoteEvent,
+	State: RemoteEvent,
+	Toast: RemoteEvent,
+}
+
+local Net = {}
+
+--- Server: creates the remotes (once). Client: waits for them.
+function Net.get(): Remotes
+	local folder: Instance
+	if RunService:IsServer() then
+		folder = ReplicatedStorage:FindFirstChild(FOLDER_NAME) or Instance.new("Folder")
+		folder.Name = FOLDER_NAME
+		for _, name in NAMES do
+			if not folder:FindFirstChild(name) then
+				local r = Instance.new("RemoteEvent")
+				r.Name = name
+				r.Parent = folder
+			end
+		end
+		folder.Parent = ReplicatedStorage
+	else
+		folder = ReplicatedStorage:WaitForChild(FOLDER_NAME)
+	end
+	return {
+		Action = folder:WaitForChild("Action") :: RemoteEvent,
+		Shop = folder:WaitForChild("Shop") :: RemoteEvent,
+		State = folder:WaitForChild("State") :: RemoteEvent,
+		Toast = folder:WaitForChild("Toast") :: RemoteEvent,
+	}
+end
+
+return Net
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">Rng</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Rng.luau — seeded random numbers (mulberry32, ported from prototype/src/sim/rng.ts).
+
+	Never use math.random inside the sim: a seed must always give the same night.
+	Only 32-bit integer maths is used, via bit32.
+]]
+
+local Rng = {}
+Rng.__index = Rng
+
+export type Rng = typeof(setmetatable({} :: { state: number }, Rng))
+
+--- 32-bit multiply that keeps only the low 32 bits (like JavaScript's Math.imul, unsigned result).
+local function imul(a: number, b: number): number
+	local aHi = bit32.rshift(a, 16)
+	local aLo = bit32.band(a, 0xFFFF)
+	local bHi = bit32.rshift(b, 16)
+	local bLo = bit32.band(b, 0xFFFF)
+	local high = bit32.lshift(bit32.band(aHi * bLo + aLo * bHi, 0xFFFF), 16)
+	return bit32.band(aLo * bLo + high, 0xFFFFFFFF)
+end
+
+function Rng.new(seed: number): Rng
+	assert(seed == math.floor(seed), "Rng seed must be a whole number")
+	return setmetatable({ state = bit32.band(seed, 0xFFFFFFFF) }, Rng)
+end
+
+--- Next unsigned 32-bit integer.
+function Rng.nextU32(self: Rng): number
+	self.state = bit32.band(self.state + 0x6D2B79F5, 0xFFFFFFFF)
+	local t = self.state
+	t = imul(bit32.bxor(t, bit32.rshift(t, 15)), bit32.bor(t, 1))
+	t = bit32.bxor(t, bit32.band(t + imul(bit32.bxor(t, bit32.rshift(t, 7)), bit32.bor(t, 61)), 0xFFFFFFFF))
+	return bit32.bxor(t, bit32.rshift(t, 14))
+end
+
+--- Whole number in [0, n).
+function Rng.int(self: Rng, n: number): number
+	assert(n > 0 and n == math.floor(n), "Rng.int needs a positive whole number")
+	return self:nextU32() % n
+end
+
+--- Shuffles the array in place (deterministic) and returns it.
+function Rng.shuffle<T>(self: Rng, arr: { T }): { T }
+	for i = #arr, 2, -1 do
+		local j = self:int(i) + 1
+		arr[i], arr[j] = arr[j], arr[i]
+	end
+	return arr
+end
+
+return Rng
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Sim</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Sim.luau — the Lanternfall game rules. Ported from prototype/src/sim/sim.ts.
+
+	PURE LUAU: no Instances, no Workspace, no os.clock, no math.random. The server owns one Sim,
+	calls sim:step() 20 times per second (x game speed), changes it only through sim:apply(action),
+	and draws it with WorldView. That split means you can debug rules without touching visuals,
+	and run a whole night headless (see tests/headless.luau).
+
+	One tick, in order (see Sim.step):
+	  1. build timer / wave spawners
+	  2. light map (towers + every hero's lantern) if something moved
+	  3. creatures walk the flow field; leaks cost lives
+	  4. towers pick targets, beams paint tiles, colour mixes apply, damage
+	  5. heroes strike the nearest visible creature
+	  6. deaths: gold, splits, amber bursts
+	  7. win / lose / wave-cleared checks
+
+	Differences from the web prototype (on purpose):
+	  * Several heroes (one per player, co-op). A hero is a player's avatar, so its position is
+	    pushed in with setHeroPosition() instead of a "moveHero" action.
+	  * No Wick Lamp tower (MVP has Gold, Red, Blue only).
+	  * Picking a light/boon doesn't freeze the game; it only pauses the build timer.
+	  * Next wave can be called during a wave (Config.EARLY_CALL_* / FREE_CALL_*).
+]]
+
+local Fixed = require(script.Parent.Fixed)
+local Colors = require(script.Parent.Colors)
+local Config = require(script.Parent.Config)
+local Map = require(script.Parent.Map)
+local Rng = require(script.Parent.Rng)
+
+local TILE = Fixed.TILE
+local HALF_TILE = Fixed.HALF_TILE
+local pct = Fixed.pct
+local tileCenter = Fixed.tileCenter
+local toTile = Fixed.toTile
+
+-- ============================================================ types
+
+export type Phase = "build" | "wave" | "won" | "lost"
+export type TargetMode = "first" | "last" | "strong"
+
+export type Enemy = {
+	uid: number, -- stable id (used by WorldView to match parts)
+	kind: string,
+	def: Config.EnemyDef,
+	alive: boolean,
+	x: number, -- units
+	y: number,
+	px: number, -- position at the start of the tick (for smooth rendering)
+	py: number,
+	hp: number,
+	maxHp: number,
+	waypoint: number, -- tile index it is walking to
+	slowTicks: number,
+	slowPct: number,
+	dotTicks: number, -- violet burn
+	kindledTicks: number, -- amber: bursts on death
+	shredTicks: number, -- green: armour ignored
+	staggerTicks: number, -- white: bosses stop briefly
+	staggerCd: number,
+	mask: number, -- beam colours on its tile this tick
+	seen: boolean, -- can towers see it this tick
+}
+
+export type Tower = {
+	id: number,
+	kind: Config.TowerKind,
+	tx: number,
+	ty: number,
+	level: number,
+	targeting: TargetMode,
+	target: Enemy?, -- creature being beamed this tick
+	invested: number, -- gold spent, for refunds
+}
+
+export type Hero = {
+	userId: number,
+	active: boolean, -- false while the avatar is dead / off the board
+	x: number,
+	y: number,
+	target: Enemy?,
+	lightTile: number,
+}
+
+export type PickOption = { kind: "color", color: number } | { kind: "boon", boon: string }
+
+export type SimEvent = {
+	type: string, -- waveStart, waveEnd, kill, leak, burst, mix, stagger, boss, pickReady, won, lost
+	wave: number?,
+	x: number?,
+	y: number?,
+	kind: string?,
+	gold: number?,
+	lives: number?,
+	mix: string?,
+	bonus: number?,
+	interest: number?,
+	keepers: number?,
+}
+
+export type Action =
+	{ type: "build", kind: string, x: number, y: number }
+	| { type: "upgrade", towerId: number }
+	| { type: "sell", towerId: number }
+	| { type: "setTargeting", towerId: number, mode: string }
+	| { type: "hireKeeper" }
+	| { type: "callWave" }
+	| { type: "pick", index: number }
+
+type Spawner = { kind: string, remaining: number, every: number, nextTick: number }
+
+type SimFields = {
+	seed: number,
+	map: Map.GameMap,
+	waves: { Config.WaveDef },
+	tick: number,
+	phase: Phase,
+	wave: number, -- 1-based current (or last finished) wave; 0 before the first
+	paidThrough: number, -- last wave whose end-of-wave gold was paid
+	buildTicksLeft: number,
+	waveTick: number, -- ticks since the latest wave started
+	gold: number,
+	lives: number,
+	kills: number,
+	keepers: number,
+	colors: { number },
+	boons: { string },
+	pickOptions: { PickOption }, -- non-empty = a 1-of-3 pick is waiting
+	queuedPicks: number,
+	towers: { Tower },
+	heroes: { [number]: Hero }, -- by userId
+	heroOrder: { number }, -- userIds in join order (deterministic loops)
+	towerAt: { [number]: number }, -- tower id per tile, or -1
+	enemies: { Enemy },
+	lightCount: { [number]: number }, -- light sources covering each tile
+	beamMask: { [number]: number }, -- beam colours painted on each tile this tick
+	events: { SimEvent },
+	rng: Rng.Rng,
+	nextTowerId: number,
+	nextEnemyUid: number,
+	lightDirty: boolean,
+	paintedTiles: { number },
+	spawners: { Spawner },
+}
+
+local Sim = {}
+Sim.__index = Sim
+
+export type Sim = typeof(setmetatable({} :: SimFields, Sim))
+
+local MAX_PENDING_EVENTS = 2000
+
+-- ============================================================ construction
+
+function Sim.new(seed: number, mapDef: Map.MapDef?, waves: { Config.WaveDef }?): Sim
+	assert(seed == math.floor(seed), "Sim seed must be a whole number")
+	local map = Map.parse(mapDef or (Config.MAP :: Map.MapDef))
+	local n = map.width * map.height
+	local towerAt: { [number]: number } = {}
+	local lightCount: { [number]: number } = {}
+	local beamMask: { [number]: number } = {}
+	for i = 0, n - 1 do
+		towerAt[i] = -1
+		lightCount[i] = 0
+		beamMask[i] = 0
+	end
+
+	local self = setmetatable({
+		seed = seed,
+		map = map,
+		waves = waves or Config.WAVES,
+		tick = 0,
+		phase = "build" :: Phase,
+		wave = 0,
+		paidThrough = 0,
+		buildTicksLeft = Config.FIRST_BUILD_TICKS,
+		waveTick = 0,
+		gold = Config.START_GOLD,
+		lives = Config.START_LIVES,
+		kills = 0,
+		keepers = 0,
+		colors = { Colors.Gold },
+		boons = {},
+		pickOptions = {},
+		queuedPicks = 0,
+		towers = {},
+		heroes = {},
+		heroOrder = {},
+		towerAt = towerAt,
+		enemies = {},
+		lightCount = lightCount,
+		beamMask = beamMask,
+		events = {},
+		rng = Rng.new(seed),
+		nextTowerId = 1,
+		nextEnemyUid = 1,
+		lightDirty = true,
+		paintedTiles = {},
+		spawners = {},
+	} :: SimFields, Sim)
+	assert(#self.waves > 0, "Sim needs at least one wave")
+	return self
+end
+
+-- ============================================================ queries
+
+function Sim.isOver(self: Sim): boolean
+	return self.phase == "won" or self.phase == "lost"
+end
+
+--- Deep fog shrinks every light. True during wave 11+ and the build phase before it.
+function Sim.deepFog(self: Sim): boolean
+	if self.phase == "wave" then
+		return self.wave >= Config.DEEP_FOG_FROM_WAVE
+	end
+	return self.wave + 1 >= Config.DEEP_FOG_FROM_WAVE
+end
+
+--- The wave the players are preparing for (build) or fighting (wave).
+function Sim.upcomingWave(self: Sim): Config.WaveDef?
+	if self.phase == "wave" then
+		return self.waves[self.wave]
+	end
+	return self.waves[self.wave + 1]
+end
+
+function Sim.getTower(self: Sim, id: number): Tower?
+	for _, t in self.towers do
+		if t.id == id then
+			return t
+		end
+	end
+	return nil
+end
+
+function Sim.towerAtTile(self: Sim, tx: number, ty: number): Tower?
+	if tx < 0 or ty < 0 or tx >= self.map.width or ty >= self.map.height then
+		return nil
+	end
+	local id = self.towerAt[ty * self.map.width + tx]
+	return if id >= 0 then self:getTower(id) else nil
+end
+
+function Sim.boonCount(self: Sim, boon: string): number
+	local c = 0
+	for _, b in self.boons do
+		if b == boon then
+			c += 1
+		end
+	end
+	return c
+end
+
+function Sim.hasBoon(self: Sim, boon: string): boolean
+	return self:boonCount(boon) > 0
+end
+
+function Sim.hasColor(self: Sim, color: number): boolean
+	return table.find(self.colors, color) ~= nil
+end
+
+function Sim.buildCost(self: Sim, kind: string): number
+	local base = Config.TOWERS[kind].cost
+	return if self:hasBoon("thrift") then base - pct(base, Config.THRIFT_PCT) else base
+end
+
+--- Cost of the next level, or nil at max level.
+function Sim.upgradeCost(self: Sim, t: Tower): number?
+	if t.level >= Config.MAX_LEVEL then
+		return nil
+	end
+	return Config.TOWERS[t.kind].upgradeCosts[t.level]
+end
+
+function Sim.sellValue(self: Sim, t: Tower): number
+	return pct(t.invested, if self.phase == "wave" then Config.SELL_PCT_WAVE else Config.SELL_PCT_BUILD)
+end
+
+function Sim.towerRange(self: Sim, t: Tower): number
+	local r = Config.TOWERS[t.kind].range + (t.level - 1) * Config.LEVEL_RANGE_BONUS
+	if self:hasBoon("longWicks") then
+		r += HALF_TILE
+	end
+	return r
+end
+
+function Sim.lightRadius(self: Sim, t: Tower): number
+	local r = self:towerRange(t)
+	if self:deepFog() then
+		r -= Config.DEEP_FOG_LIGHT_PENALTY
+	end
+	return math.max(r, HALF_TILE)
+end
+
+function Sim.heroLightRadius(self: Sim): number
+	if self:deepFog() then
+		return math.max(HALF_TILE, Config.HERO.light - Config.DEEP_FOG_LIGHT_PENALTY)
+	end
+	return Config.HERO.light
+end
+
+local POWER_BOON = { [Colors.Gold] = "goldPower", [Colors.Red] = "redPower", [Colors.Blue] = "bluePower" } :: { [number]: string }
+
+function Sim.towerDamage(self: Sim, t: Tower): number
+	local def = Config.TOWERS[t.kind]
+	local d = def.damage
+	for _ = 2, t.level do
+		d = pct(d, Config.LEVEL_DAMAGE_PCT)
+	end
+	local power = POWER_BOON[def.color]
+	if power then
+		d += pct(d, Config.BOON_POWER_PCT * self:boonCount(power))
+	end
+	return d
+end
+
+function Sim.heroDamage(self: Sim): number
+	local h = Config.HERO
+	return h.damage + pct(h.damage, h.damagePerWavePct * math.max(0, self.wave - 1))
+end
+
+function Sim.canBuildOn(self: Sim, tx: number, ty: number): boolean
+	if tx < 0 or ty < 0 or tx >= self.map.width or ty >= self.map.height then
+		return false
+	end
+	local i = ty * self.map.width + tx
+	return self.map.tiles[i] == Map.Tile.Ground and self.towerAt[i] == -1
+end
+
+--- Creatures on the field + creatures still waiting to spawn.
+function Sim.enemiesLeft(self: Sim): number
+	local n = #self.enemies
+	for _, s in self.spawners do
+		n += s.remaining
+	end
+	return n
+end
+
+--- Gold the next end-of-wave payout would give right now (for the HUD).
+function Sim.interestPreview(self: Sim): number
+	local cap = Config.INTEREST_CAP + Config.OIL_RESERVES_CAP * self:boonCount("oilReserves")
+	return math.min(pct(self.gold, Config.INTEREST_PCT), cap)
+end
+
+--- Can the next wave be called now? Returns (ok, reason-if-not).
+function Sim.canCallWave(self: Sim): (boolean, string?)
+	if self:isOver() then
+		return false, "The night is over"
+	end
+	if self.phase == "build" then
+		return true, nil
+	end
+	-- phase == "wave"
+	if self.wave >= #self.waves then
+		return false, "This is the last wave"
+	end
+	if self:enemiesLeft() <= Config.EARLY_CALL_MAX_ENEMIES then
+		return true, nil
+	end
+	if self.wave > Config.FREE_CALL_AFTER_WAVE and self.waveTick >= Fixed.secs(Config.FREE_CALL_AFTER_SECS) then
+		return true, nil
+	end
+	if self.wave > Config.FREE_CALL_AFTER_WAVE then
+		local left = math.ceil((Fixed.secs(Config.FREE_CALL_AFTER_SECS) - self.waveTick) / Fixed.TICK_RATE)
+		return false, `Call early at {Config.EARLY_CALL_MAX_ENEMIES} creatures left, or in {left}s`
+	end
+	return false, `Call early when {Config.EARLY_CALL_MAX_ENEMIES} or fewer creatures are left`
+end
+
+-- ============================================================ heroes
+
+--- Adds a hero for a player (call when they join). Does nothing if they already have one.
+function Sim.addHero(self: Sim, userId: number)
+	if self.heroes[userId] then
+		return
+	end
+	self.heroes[userId] = { userId = userId, active = false, x = 0, y = 0, target = nil, lightTile = -1 }
+	table.insert(self.heroOrder, userId)
+end
+
+function Sim.removeHero(self: Sim, userId: number)
+	if not self.heroes[userId] then
+		return
+	end
+	self.heroes[userId] = nil
+	local i = table.find(self.heroOrder, userId)
+	if i then
+		table.remove(self.heroOrder, i)
+	end
+	self.lightDirty = true
+end
+
+--[[
+	Pushes a hero's position (units) from the player's avatar. Pass active=false when the
+	avatar is dead or off the board: the hero then neither lights nor fights.
+]]
+function Sim.setHeroPosition(self: Sim, userId: number, x: number, y: number, active: boolean)
+	local h = self.heroes[userId]
+	if not h then
+		return
+	end
+	local maxX = self.map.width * TILE - 1
+	local maxY = self.map.height * TILE - 1
+	h.x = math.clamp(math.floor(x), 0, maxX)
+	h.y = math.clamp(math.floor(y), 0, maxY)
+	local tile = if active then toTile(h.y) * self.map.width + toTile(h.x) else -1
+	if active ~= h.active or tile ~= h.lightTile then
+		h.active = active
+		h.lightTile = tile
+		self.lightDirty = true
+	end
+end
+
+-- ============================================================ server-only grants (monetization)
+
+function Sim.grantGold(self: Sim, amount: number)
+	if not self:isOver() then
+		self.gold += math.max(0, math.floor(amount))
+	end
+end
+
+function Sim.grantLives(self: Sim, amount: number)
+	if not self:isOver() then
+		self.lives += math.max(0, math.floor(amount))
+	end
+end
+
+-- ============================================================ actions
+
+local VALID_TARGETING = { first = true, last = true, strong = true }
+
+--[[
+	Validates and applies one player action. Invalid actions change nothing.
+	Returns (true) or (false, "message to show the player").
+]]
+function Sim.apply(self: Sim, a: Action): (boolean, string?)
+	if self:isOver() then
+		return false, "The night is over"
+	end
+
+	if a.type == "build" then
+		local def = Config.TOWERS[a.kind]
+		if not def then
+			return false, "Unknown tower"
+		end
+		if not self:hasColor(def.color) then
+			return false, `You have not unlocked {def.name} yet`
+		end
+		if not self:canBuildOn(a.x, a.y) then
+			return false, "Cannot build there"
+		end
+		local cost = self:buildCost(a.kind)
+		if self.gold < cost then
+			return false, `Need {cost} gold`
+		end
+		self.gold -= cost
+		local t: Tower = {
+			id = self.nextTowerId,
+			kind = def.kind,
+			tx = a.x,
+			ty = a.y,
+			level = 1,
+			targeting = "first",
+			target = nil,
+			invested = cost,
+		}
+		self.nextTowerId += 1
+		table.insert(self.towers, t)
+		self.towerAt[a.y * self.map.width + a.x] = t.id
+		self.lightDirty = true
+		return true, nil
+	elseif a.type == "upgrade" then
+		local t = self:getTower(a.towerId)
+		if not t then
+			return false, "No such tower"
+		end
+		local cost = self:upgradeCost(t)
+		if cost == nil then
+			return false, "Already max level"
+		end
+		if self.gold < cost then
+			return false, `Need {cost} gold`
+		end
+		self.gold -= cost
+		t.invested += cost
+		t.level += 1
+		self.lightDirty = true
+		return true, nil
+	elseif a.type == "sell" then
+		local t = self:getTower(a.towerId)
+		if not t then
+			return false, "No such tower"
+		end
+		self.gold += self:sellValue(t)
+		table.remove(self.towers, table.find(self.towers, t) :: number)
+		self.towerAt[t.ty * self.map.width + t.tx] = -1
+		self.lightDirty = true
+		return true, nil
+	elseif a.type == "setTargeting" then
+		local t = self:getTower(a.towerId)
+		if not t then
+			return false, "No such tower"
+		end
+		if not VALID_TARGETING[a.mode] then
+			return false, "Bad targeting mode"
+		end
+		t.targeting = a.mode :: TargetMode
+		return true, nil
+	elseif a.type == "hireKeeper" then
+		if self.keepers >= Config.KEEPER_CAP then
+			return false, `Max {Config.KEEPER_CAP} wick-keepers`
+		end
+		if self.gold < Config.KEEPER_COST then
+			return false, `Need {Config.KEEPER_COST} gold`
+		end
+		self.gold -= Config.KEEPER_COST
+		self.keepers += 1
+		return true, nil
+	elseif a.type == "callWave" then
+		local ok, reason = self:canCallWave()
+		if not ok then
+			return false, reason
+		end
+		if self.phase == "build" then
+			-- Reward for skipping the rest of the build timer.
+			self.gold += (self.buildTicksLeft // Fixed.TICK_RATE) * Config.CALL_EARLY_GOLD_PER_SEC
+		else
+			-- Called during a wave: pay the current wave's end-of-wave gold now.
+			self:payWave()
+		end
+		self:startWave()
+		return true, nil
+	elseif a.type == "pick" then
+		local opt = self.pickOptions[a.index]
+		if not opt then
+			return false, "Nothing to pick"
+		end
+		if opt.kind == "color" then
+			table.insert(self.colors, opt.color)
+		else
+			self:applyBoon(opt.boon)
+		end
+		self.pickOptions = {}
+		self.lightDirty = true
+		if self.queuedPicks > 0 then
+			self.queuedPicks -= 1
+			self:offerPick()
+		end
+		return true, nil
+	end
+	return false, "Unknown action"
+end
+
+function Sim.applyBoon(self: Sim, boon: string)
+	table.insert(self.boons, boon)
+	if boon == "spareLives" then
+		self.lives += 5
+	end
+end
+
+--- Takes all events produced since the last call.
+function Sim.drainEvents(self: Sim): { SimEvent }
+	local out = self.events
+	self.events = {}
+	return out
+end
+
+function Sim.pushEvent(self: Sim, ev: SimEvent)
+	table.insert(self.events, ev)
+end
+
+-- ============================================================ stepping
+
+--- Advances the game by one fixed tick (1/20 s of game time).
+function Sim.step(self: Sim)
+	if #self.events > MAX_PENDING_EVENTS then
+		self.events = {} -- nobody is draining; don't grow forever
+	end
+	self.tick += 1
+
+	if self.phase == "build" then
+		if #self.pickOptions == 0 then -- build timer waits while a pick is open
+			self.buildTicksLeft -= 1
+			if self.buildTicksLeft <= 0 then
+				self:startWave()
+			end
+		end
+	elseif self.phase == "wave" then
+		self.waveTick += 1
+		self:runSpawners()
+	end
+
+	if self.lightDirty then
+		self:recomputeLight()
+	end
+	if self.phase == "wave" or #self.enemies > 0 then
+		self:moveEnemies()
+		self:fireTowers()
+		self:resolveDeaths()
+		self:compactEnemies()
+	end
+
+	if self.phase == "wave" and self.lives <= 0 then
+		self.lives = 0
+		self.phase = "lost"
+		self:pushEvent({ type = "lost" })
+	elseif self.phase == "wave" and #self.spawners == 0 and #self.enemies == 0 then
+		self:endWave()
+	end
+end
+
+function Sim.startWave(self: Sim)
+	local def = self.waves[self.wave + 1]
+	assert(def, `startWave: no wave {self.wave + 1}`)
+	self.wave += 1
+	self.phase = "wave"
+	self.waveTick = 0
+	self.buildTicksLeft = 0
+	-- Append, don't replace: an early call keeps the previous wave's unspawned creatures coming.
+	for _, grp in def.groups do
+		table.insert(self.spawners, { kind = grp.kind, remaining = grp.count, every = grp.every, nextTick = grp.delay })
+	end
+	self.lightDirty = true -- deep fog may start now
+	self:pushEvent({ type = "waveStart", wave = self.wave })
+end
+
+--- Pays end-of-wave gold for the current wave (once) and opens a pick if due.
+function Sim.payWave(self: Sim)
+	if self.wave <= self.paidThrough then
+		return
+	end
+	self.paidThrough = self.wave
+	local bonus = Config.WAVE_BONUS_BASE + Config.WAVE_BONUS_PER_WAVE * self.wave
+	local interest = self:interestPreview()
+	local perKeeper = Config.KEEPER_GOLD + (if self:hasBoon("keeperGuild") then Config.KEEPER_GUILD_GOLD else 0)
+	local keepers = self.keepers * perKeeper
+	self.gold += bonus + interest + keepers
+	self:pushEvent({ type = "waveEnd", wave = self.wave, bonus = bonus, interest = interest, keepers = keepers })
+
+	if table.find(Config.PICK_AFTER_WAVES, self.wave) and self.wave < #self.waves then
+		if #self.pickOptions > 0 then
+			self.queuedPicks += 1
+		else
+			self:offerPick()
+		end
+	end
+end
+
+function Sim.endWave(self: Sim)
+	self:payWave()
+	if self.wave >= #self.waves then
+		self.phase = "won"
+		self:pushEvent({ type = "won" })
+		return
+	end
+	self.phase = "build"
+	self.buildTicksLeft = Config.BUILD_TICKS
+	self.lightDirty = true
+end
+
+--- Rolls a 1-of-3 pick: up to two missing light colours, the rest boons.
+function Sim.offerPick(self: Sim)
+	local missing: { number } = {}
+	for _, c in Colors.ALL do
+		if not self:hasColor(c) then
+			table.insert(missing, c)
+		end
+	end
+	self.rng:shuffle(missing)
+
+	local opts: { PickOption } = {}
+	for i = 1, math.min(2, #missing) do
+		table.insert(opts, { kind = "color", color = missing[i] })
+	end
+
+	local pool: { string } = {}
+	for _, id in Config.BOON_ORDER do
+		local b = Config.BOONS[id]
+		local colorOk = b.needs == nil or self:hasColor(b.needs :: number)
+		if colorOk and (b.stacks or not self:hasBoon(id)) then
+			table.insert(pool, id)
+		end
+	end
+	self.rng:shuffle(pool)
+	local i = 1
+	while #opts < 3 and i <= #pool do
+		table.insert(opts, { kind = "boon", boon = pool[i] })
+		i += 1
+	end
+
+	if #opts > 0 then
+		self.pickOptions = opts
+		self:pushEvent({ type = "pickReady" })
+	end
+end
+
+function Sim.runSpawners(self: Sim)
+	local still: { Spawner } = {}
+	for _, s in self.spawners do
+		while s.remaining > 0 and self.waveTick >= s.nextTick do
+			self:spawn(s.kind, nil)
+			s.remaining -= 1
+			s.nextTick += math.max(1, s.every)
+		end
+		if s.remaining > 0 then
+			table.insert(still, s)
+		end
+	end
+	self.spawners = still
+end
+
+--- Spawns at the map's spawn tile, or on top of `from` (for splits).
+function Sim.spawn(self: Sim, kind: string, from: Enemy?): Enemy
+	local def = Config.ENEMIES[kind]
+	local w = self.map.width
+	local x, y, wp
+	if from then
+		x, y, wp = from.x, from.y, from.waypoint
+	else
+		local tile = self.map.spawn
+		x, y, wp = tileCenter(tile % w), tileCenter(tile // w), tile
+	end
+	local hp = pct(def.hp, Config.waveHpPct(math.max(1, self.wave)))
+	local e: Enemy = {
+		uid = self.nextEnemyUid,
+		kind = kind,
+		def = def,
+		alive = true,
+		x = x,
+		y = y,
+		px = x,
+		py = y,
+		hp = hp,
+		maxHp = hp,
+		waypoint = wp,
+		slowTicks = 0,
+		slowPct = 0,
+		dotTicks = 0,
+		kindledTicks = 0,
+		shredTicks = 0,
+		staggerTicks = 0,
+		staggerCd = 0,
+		mask = 0,
+		seen = false,
+	}
+	self.nextEnemyUid += 1
+	table.insert(self.enemies, e)
+	if def.boss then
+		self:pushEvent({ type = "boss", kind = kind })
+	end
+	return e
+end
+
+--- Drops dead creatures from the list (keeps order, so loops stay deterministic).
+function Sim.compactEnemies(self: Sim)
+	local alive: { Enemy } = {}
+	for _, e in self.enemies do
+		if e.alive then
+			table.insert(alive, e)
+		end
+	end
+	self.enemies = alive
+end
+
+-- ------------------------------------------------------------ movement
+
+function Sim.moveEnemies(self: Sim)
+	local width = self.map.width
+	local flow = self.map.flow
+	local exit = self.map.exit
+	for _, e in self.enemies do
+		if not e.alive then
+			continue
+		end
+		e.px, e.py = e.x, e.y
+		if e.staggerCd > 0 then
+			e.staggerCd -= 1
+		end
+		if e.staggerTicks > 0 then
+			e.staggerTicks -= 1
+			continue
+		end
+		local speed = e.def.speed
+		if e.slowTicks > 0 then
+			speed -= pct(speed, e.slowPct)
+			e.slowTicks -= 1
+			if e.slowTicks == 0 then
+				e.slowPct = 0
+			end
+		end
+		-- Walk toward the waypoint tile centre; on arrival take the next step from the flow field.
+		local budget = speed
+		local guard = 0
+		while budget > 0 and guard < 4 do
+			guard += 1
+			local wp = e.waypoint
+			local wx = tileCenter(wp % width)
+			local wy = tileCenter(wp // width)
+			local dx = wx - e.x
+			local dy = wy - e.y
+			local dist = math.abs(dx) + math.abs(dy)
+			if dist == 0 then
+				if wp == exit then
+					break
+				end
+				local nxt = flow.nextTile[wp]
+				if nxt < 0 then
+					break -- stranded; can't happen on a validated map
+				end
+				e.waypoint = nxt
+				continue
+			end
+			local stepLen = math.min(budget, dist)
+			-- Lanes are orthogonal: move along x first, then y.
+			local mx = math.sign(dx) * math.min(math.abs(dx), stepLen)
+			local my = math.sign(dy) * math.min(math.abs(dy), stepLen - math.abs(mx))
+			e.x += mx
+			e.y += my
+			budget -= math.abs(mx) + math.abs(my)
+		end
+		if e.waypoint == exit and e.x == tileCenter(exit % width) and e.y == tileCenter(exit // width) then
+			self.lives -= e.def.lives
+			self:pushEvent({ type = "leak", kind = e.kind, lives = e.def.lives })
+			e.alive = false
+		end
+	end
+end
+
+--- Distance left to the exit in units. Smaller = further along the lane.
+function Sim.remaining(self: Sim, e: Enemy): number
+	local w = self.map.width
+	local wp = e.waypoint
+	return self.map.flow.dist[wp] * TILE + math.abs(tileCenter(wp % w) - e.x) + math.abs(tileCenter(wp // w) - e.y)
+end
+
+-- ------------------------------------------------------------ light
+
+function Sim.ensureLight(self: Sim)
+	if self.lightDirty then
+		self:recomputeLight()
+	end
+end
+
+function Sim.recomputeLight(self: Sim)
+	self.lightDirty = false
+	local width, height = self.map.width, self.map.height
+	local lc = self.lightCount
+	for i = 0, width * height - 1 do
+		lc[i] = 0
+	end
+	local function addSource(tx: number, ty: number, r: number)
+		local r2 = r * r
+		local cx, cy = tileCenter(tx), tileCenter(ty)
+		local span = math.ceil(r / TILE)
+		for y = math.max(0, ty - span), math.min(height - 1, ty + span) do
+			for x = math.max(0, tx - span), math.min(width - 1, tx + span) do
+				local dx = tileCenter(x) - cx
+				local dy = tileCenter(y) - cy
+				if dx * dx + dy * dy <= r2 then
+					local i = y * width + x
+					lc[i] = math.min(255, lc[i] + 1)
+				end
+			end
+		end
+	end
+	for _, t in self.towers do
+		addSource(t.tx, t.ty, self:lightRadius(t))
+	end
+	local hl = self:heroLightRadius()
+	for _, userId in self.heroOrder do
+		local h = self.heroes[userId]
+		if h.active and h.lightTile >= 0 then
+			addSource(h.lightTile % width, h.lightTile // width, hl)
+		end
+	end
+end
+
+function Sim.tileOf(self: Sim, e: Enemy): number
+	local tx = math.clamp(toTile(e.x), 0, self.map.width - 1)
+	local ty = math.clamp(toTile(e.y), 0, self.map.height - 1)
+	return ty * self.map.width + tx
+end
+
+--- Normal creatures: tile is lit. Hidden (Veilers): two lights, or standing in white light.
+function Sim.visible(self: Sim, e: Enemy): boolean
+	local lit = self.lightCount[self:tileOf(e)]
+	if not e.def.hidden then
+		return lit >= 1
+	end
+	return lit >= 2 or Colors.mixOf(e.mask) == "white"
+end
+
+-- ------------------------------------------------------------ towers & heroes
+
+function Sim.fireTowers(self: Sim)
+	for _, i in self.paintedTiles do
+		self.beamMask[i] = 0
+	end
+	table.clear(self.paintedTiles)
+
+	for _, e in self.enemies do
+		if e.alive then
+			e.seen = self:visible(e)
+		end
+	end
+
+	-- 1. Acquire targets and paint beams onto the grid.
+	for _, t in self.towers do
+		local target = self:pickTarget(t)
+		t.target = target
+		if target then
+			self:paintBeam(t.tx, t.ty, toTile(target.x), toTile(target.y), Config.TOWERS[t.kind].color)
+		end
+	end
+
+	-- 2. Mix effects for every creature standing in coloured light.
+	for _, e in self.enemies do
+		if not e.alive then
+			continue
+		end
+		local prevMix = Colors.mixOf(e.mask)
+		e.mask = self.beamMask[self:tileOf(e)]
+		local mix = Colors.mixOf(e.mask)
+		if mix ~= "none" and Colors.MIX_PRIORITY[mix] > Colors.MIX_PRIORITY[prevMix] then
+			self:pushEvent({ type = "mix", x = e.x, y = e.y, mix = mix })
+		end
+		if mix == "violet" then
+			self:slow(e, Config.VIOLET_SLOW, Config.VIOLET_TICKS)
+			e.dotTicks = Config.VIOLET_TICKS
+		elseif mix == "amber" then
+			e.kindledTicks = Config.AMBER_TICKS
+		elseif mix == "green" then
+			e.shredTicks = Config.GREEN_TICKS
+		elseif mix == "white" then
+			e.shredTicks = Config.GREEN_TICKS
+			e.kindledTicks = Config.AMBER_TICKS
+			if e.def.boss and e.staggerCd == 0 then
+				e.staggerTicks = Config.STAGGER_TICKS
+				e.staggerCd = Config.STAGGER_COOLDOWN
+				self:pushEvent({ type = "stagger", x = e.x, y = e.y })
+			end
+		end
+		if e.dotTicks > 0 then -- violet burn
+			e.dotTicks -= 1
+			self:hurt(e, Config.VIOLET_DOT, 100)
+		end
+		if e.kindledTicks > 0 and mix ~= "amber" and mix ~= "white" then
+			e.kindledTicks -= 1
+		end
+		if e.shredTicks > 0 and mix ~= "green" and mix ~= "white" then
+			e.shredTicks -= 1
+		end
+	end
+
+	-- 3. Beam damage.
+	for _, t in self.towers do
+		local target = t.target
+		if target and target.alive then
+			local def = Config.TOWERS[t.kind]
+			self:hurt(target, self:towerDamage(t), def.armorPierce)
+			if def.slow > 0 then
+				self:slow(target, def.slow, 2)
+			end
+		end
+	end
+
+	-- 4. Each hero strikes the visible creature closest to it.
+	local r2 = Config.HERO.range * Config.HERO.range
+	local heroDmg = self:heroDamage()
+	for _, userId in self.heroOrder do
+		local h = self.heroes[userId]
+		h.target = nil
+		if not h.active then
+			continue
+		end
+		local bestD = math.huge
+		for _, e in self.enemies do
+			if e.alive and e.seen then
+				local dx, dy = e.x - h.x, e.y - h.y
+				local d = dx * dx + dy * dy
+				if d <= r2 and d < bestD then
+					bestD = d
+					h.target = e
+				end
+			end
+		end
+		if h.target then
+			self:hurt(h.target, heroDmg, Config.HERO.armorPierce)
+		end
+	end
+end
+
+function Sim.pickTarget(self: Sim, t: Tower): Enemy?
+	local r = self:towerRange(t)
+	local r2 = r * r
+	local cx, cy = tileCenter(t.tx), tileCenter(t.ty)
+	local best: Enemy? = nil
+	local bestScore = 0
+	for _, e in self.enemies do
+		if not e.alive or not e.seen then
+			continue
+		end
+		local dx, dy = e.x - cx, e.y - cy
+		if dx * dx + dy * dy > r2 then
+			continue
+		end
+		local score
+		if t.targeting == "first" then
+			score = -self:remaining(e)
+		elseif t.targeting == "last" then
+			score = self:remaining(e)
+		else -- strong
+			score = e.hp
+		end
+		-- Ties go to the earlier creature in the list (deterministic).
+		if best == nil or score > bestScore then
+			best = e
+			bestScore = score
+		end
+	end
+	return best
+end
+
+--- Integer Bresenham line from tower tile to target tile; every tile on it gets the colour.
+function Sim.paintBeam(self: Sim, x0: number, y0: number, x1: number, y1: number, color: number)
+	local w, h = self.map.width, self.map.height
+	local dx = math.abs(x1 - x0)
+	local dy = -math.abs(y1 - y0)
+	local sx = if x0 < x1 then 1 else -1
+	local sy = if y0 < y1 then 1 else -1
+	local err = dx + dy
+	local x, y = x0, y0
+	for _ = 1, 256 do
+		if x >= 0 and y >= 0 and x < w and y < h then
+			local i = y * w + x
+			if self.beamMask[i] == 0 then
+				table.insert(self.paintedTiles, i)
+			end
+			self.beamMask[i] = bit32.bor(self.beamMask[i], color)
+		end
+		if x == x1 and y == y1 then
+			break
+		end
+		local e2 = 2 * err
+		if e2 >= dy then
+			err += dy
+			x += sx
+		end
+		if e2 <= dx then
+			err += dx
+			y += sy
+		end
+	end
+end
+
+function Sim.slow(self: Sim, e: Enemy, percent: number, ticks: number)
+	if percent >= e.slowPct then
+		e.slowPct = percent
+		e.slowTicks = math.max(e.slowTicks, ticks)
+	end
+end
+
+--- Applies damage after armour, shred and mix bonuses. Deaths are resolved later in the tick.
+function Sim.hurt(self: Sim, e: Enemy, amount: number, armorPierce: number)
+	if not e.alive or e.hp <= 0 then
+		return
+	end
+	local shred = e.shredTicks > 0
+	local armor = if shred then 0 else e.def.armor - pct(e.def.armor, armorPierce)
+	local dmg = amount - pct(amount, armor)
+	local mix = Colors.mixOf(e.mask)
+	if mix == "white" then
+		dmg += pct(dmg, Config.WHITE_BONUS_PCT)
+	elseif shred then
+		dmg += pct(dmg, Config.GREEN_BONUS_PCT)
+	end
+	e.hp -= math.max(1, dmg)
+end
+
+function Sim.resolveDeaths(self: Sim)
+	local w = self.map.width
+	-- Amber bursts can kill more creatures, so repeat until nothing new dies (bounded).
+	for _ = 1, 64 do
+		local any = false
+		local count = #self.enemies -- splits added this pass are handled next pass
+		for idx = 1, count do
+			local e = self.enemies[idx]
+			if not e.alive or e.hp > 0 then
+				continue
+			end
+			any = true
+			local x, y = e.x, e.y
+			local gold = e.def.bounty + self:boonCount("bounty")
+			self.gold += gold
+			self.kills += 1
+			self:pushEvent({ type = "kill", x = x, y = y, kind = e.kind, gold = gold })
+			local splitInto = e.def.splitInto
+			if splitInto then
+				for k = 0, 1 do
+					local c = self:spawn(splitInto, e)
+					-- Nudge the halves apart along the lane so they don't overlap exactly.
+					local back = if k == 0 then 0 else 160
+					c.x -= math.sign(tileCenter(c.waypoint % w) - x) * back
+					c.y -= math.sign(tileCenter(c.waypoint // w) - y) * back
+					c.px, c.py = c.x, c.y
+				end
+			end
+			e.alive = false
+			if e.kindledTicks > 0 then
+				self:burst(x, y)
+			end
+		end
+		if not any then
+			return
+		end
+	end
+end
+
+function Sim.burst(self: Sim, x: number, y: number)
+	local r2 = Config.AMBER_BURST_RADIUS * Config.AMBER_BURST_RADIUS
+	local dmg = pct(Config.AMBER_BURST_DAMAGE, Config.waveHpPct(math.max(1, self.wave)))
+	self:pushEvent({ type = "burst", x = x, y = y })
+	for _, e in self.enemies do
+		if e.alive then
+			local dx, dy = e.x - x, e.y - y
+			if dx * dx + dy * dy <= r2 then
+				self:hurt(e, dmg, 0)
+			end
+		end
+	end
+end
+
+return Sim
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Theme.luau — colours for the Roblox view and HUD (from design/design-tokens.json).
+	Roblox-only (uses Color3); the pure sim never requires it.
+]]
+
+local Colors = require(script.Parent.Colors)
+
+local function hex(h: string): Color3
+	return Color3.fromHex(h)
+end
+
+local Theme = {}
+
+Theme.fog = {
+	deep = hex("#0E1630"),
+	mid = hex("#1F2D57"),
+	light = hex("#3B4F8A"),
+	mist = hex("#6E86C4"),
+	glow = hex("#BFD4FF"),
+}
+
+Theme.ground = {
+	grassLit = hex("#8BD455"), -- lit grass (warm, bright)
+	grassDark = hex("#2F4C80"), -- grass under fog (cool blue)
+	pathLit = hex("#F0C98A"),
+	pathDark = hex("#5A6A9E"), -- path under fog
+	stone = hex("#C9C1B4"),
+	wood = hex("#8A5A34"),
+	roof = hex("#C2452D"),
+}
+
+Theme.ui = {
+	ink = hex("#1A1226"),
+	textLight = hex("#FFF8E6"),
+	parchment = hex("#FFF3DC"),
+	wood = hex("#6B3F22"),
+	night = hex("#22284A"),
+	go = hex("#5BC83A"),
+	info = hex("#3FA9F5"),
+	warn = hex("#FF5A4E"),
+	gold = hex("#FFD35C"),
+	disabled = hex("#5A5A6E"),
+}
+
+--- Beam / single light colours, by Colors bit.
+Theme.light = {
+	[Colors.Gold] = hex("#FFD35C"),
+	[Colors.Red] = hex("#FF5A3C"),
+	[Colors.Blue] = hex("#3FA9F5"),
+} :: { [number]: Color3 }
+
+--- Mix colours (tile tint when 2-3 beams cross).
+Theme.mix = {
+	amber = hex("#FF9F1C"),
+	violet = hex("#B84DFF"),
+	green = hex("#7BE05A"),
+	white = hex("#FFFFFF"),
+} :: { [string]: Color3 }
+
+Theme.enemy = {
+	mistling = hex("#9FB4E8"),
+	skitter = hex("#4FD1C5"),
+	shellback = hex("#6E7F4A"),
+	twinnie = hex("#FF8FC8"),
+	twinlet = hex("#FFB5DD"),
+	veiler = hex("#8E5CF0"),
+	hollowbeast = hex("#2B2440"),
+	cragmaw = hex("#5A1F2E"),
+} :: { [string]: Color3 }
+
+Theme.hero = hex("#FFF4C7")
+
+return Theme
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000012"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">LanternfallServer</string></Properties><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">GameSession</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	GameSession.luau — runs one shared co-op night on this server.
+
+	  * owns the Sim and the WorldView
+	  * steps the sim at 20 ticks/s x game speed (fixed step, from Heartbeat)
+	  * feeds every player's avatar position into their hero
+	  * validates player actions coming from the client (never trust the client!)
+	  * sends a HUD snapshot to each player ~5 times a second, plus toasts for events
+
+	Debug tip: set DEBUG = true to print every action and sim event in the Output window.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Lanternfall")
+local Colors = require(Shared:WaitForChild("Colors"))
+local Config = require(Shared:WaitForChild("Config"))
+local Fixed = require(Shared:WaitForChild("Fixed"))
+local Net = require(Shared:WaitForChild("Net"))
+local Sim = require(Shared:WaitForChild("Sim"))
+
+local Monetization = require(script.Parent:WaitForChild("Monetization"))
+local WorldView = require(script.Parent:WaitForChild("WorldView"))
+
+local DEBUG = false
+local TICK_DT = 1 / Fixed.TICK_RATE
+local MAX_STEPS_PER_FRAME = 12
+
+local GameSession = {}
+
+local remotes: Net.Remotes
+local sim: Sim.Sim
+local view: WorldView.WorldView
+local speed = 1
+local accumulator = 0
+local stateTimer = 0
+local vipPaid: { [number]: boolean } = {} -- VIP night bonus already paid this night, by userId
+local actionBudget: { [number]: { count: number, t: number } } = {}
+
+-- ============================================================ helpers
+
+local function toast(text: string, colorHex: string?, player: Player?)
+	if player then
+		remotes.Toast:FireClient(player, text, colorHex)
+	else
+		remotes.Toast:FireAllClients(text, colorHex)
+	end
+end
+
+local function isInt(v: any): boolean
+	return type(v) == "number" and v == v and v == math.floor(v) and math.abs(v) < 1e6
+end
+
+--- Pays the VIP bonus once per player per night.
+local function payVip(player: Player)
+	if Monetization.owns(player, "vip") and not vipPaid[player.UserId] and not sim:isOver() then
+		vipPaid[player.UserId] = true
+		sim:grantGold(Config.VIP_NIGHT_GOLD)
+		toast(`{player.DisplayName}'s Lantern VIP: +{Config.VIP_NIGHT_GOLD} gold`, "#FFD35C")
+	end
+end
+
+-- ============================================================ night lifecycle
+
+function GameSession.newNight()
+	if view then
+		view:destroy()
+	end
+	sim = Sim.new(Random.new():NextInteger(1, 2 ^ 31 - 1))
+	view = WorldView.new(sim)
+	speed = 1
+	accumulator = 0
+	table.clear(vipPaid)
+	for _, p in Players:GetPlayers() do
+		sim:addHero(p.UserId)
+		payVip(p)
+	end
+	if DEBUG then
+		print(`[Lanternfall] New night, seed {sim.seed}`)
+	end
+	toast(`A new night falls on {sim.map.name}. Build before the fog arrives!`, "#BFD4FF")
+end
+
+-- ============================================================ heroes (player avatars)
+
+local function heroStartPosition(): Vector3
+	-- Open ground next to the village gate.
+	local m = sim.map
+	local ex, ey = m.exit % m.width, m.exit // m.width
+	return WorldView.toWorld(sim, Fixed.tileCenter(ex - 1), Fixed.tileCenter(ey - 1), 4)
+end
+
+local function onCharacter(player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
+	humanoid.WalkSpeed = Config.HERO.walkSpeedStuds
+	-- The Keeper's lantern: real light so the player can see the fog lift around them.
+	local lantern = Instance.new("PointLight")
+	lantern.Name = "KeeperLantern"
+	lantern.Color = Color3.fromHex("#FFD35C")
+	lantern.Brightness = 3
+	lantern.Shadows = false
+	lantern.Range = Config.HERO.light / Fixed.TILE * Config.TILE_STUDS + 6
+	lantern.Parent = root
+	task.defer(function()
+		character:PivotTo(CFrame.new(heroStartPosition()))
+	end)
+end
+
+--- Copies every avatar's position into its hero before each sim step.
+local function syncHeroes()
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local active = root ~= nil and humanoid ~= nil and humanoid.Health > 0 and WorldView.onBoard(sim, root.Position)
+		if root and active then
+			local x, y = WorldView.toUnits(sim, root.Position)
+			sim:setHeroPosition(player.UserId, x, y, true)
+		else
+			sim:setHeroPosition(player.UserId, 0, 0, false)
+		end
+	end
+end
+
+-- ============================================================ actions from clients
+
+local function rateLimited(player: Player): boolean
+	local now = os.clock()
+	local b = actionBudget[player.UserId]
+	if not b or now - b.t >= 1 then
+		actionBudget[player.UserId] = { count = 1, t = now }
+		return false
+	end
+	b.count += 1
+	return b.count > Config.MAX_ACTIONS_PER_SECOND
+end
+
+--- Turns an untrusted client table into a typed Sim.Action, or nil if malformed.
+local function parseAction(raw: any): Sim.Action?
+	if type(raw) ~= "table" or type(raw.type) ~= "string" then
+		return nil
+	end
+	local t = raw.type
+	if t == "build" and type(raw.kind) == "string" and isInt(raw.x) and isInt(raw.y) then
+		return { type = "build", kind = raw.kind, x = raw.x, y = raw.y }
+	elseif (t == "upgrade" or t == "sell") and isInt(raw.towerId) then
+		return { type = t, towerId = raw.towerId } :: any
+	elseif t == "setTargeting" and isInt(raw.towerId) and type(raw.mode) == "string" then
+		return { type = "setTargeting", towerId = raw.towerId, mode = raw.mode }
+	elseif t == "hireKeeper" or t == "callWave" then
+		return { type = t } :: any
+	elseif t == "pick" and isInt(raw.index) then
+		return { type = "pick", index = raw.index }
+	end
+	return nil
+end
+
+local function onAction(player: Player, raw: any)
+	if rateLimited(player) then
+		return
+	end
+	if DEBUG then
+		print(`[Lanternfall] {player.Name} action`, raw)
+	end
+	-- Session-level actions (not part of the sim rules).
+	if type(raw) == "table" and raw.type == "setSpeed" then
+		local want = raw.speed
+		if not table.find(Config.SPEEDS, want) then
+			return
+		end
+		if want == 3 and not Monetization.owns(player, "swift") then
+			toast("3x speed needs the Swift Night pass", "#FF5A4E", player)
+			-- Wrap back to 1x so the cycle button never gets stuck at 2x.
+			speed = 1
+			return
+		end
+		speed = want
+		toast(`{player.DisplayName} set speed to {speed}x`)
+		return
+	elseif type(raw) == "table" and raw.type == "restart" then
+		if sim:isOver() then
+			GameSession.newNight()
+		end
+		return
+	end
+
+	local action = parseAction(raw)
+	if not action then
+		return
+	end
+	local ok, err = sim:apply(action)
+	if not ok and err then
+		toast(err, "#FF5A4E", player)
+	end
+	view:onTick() -- show builds/sells immediately, even mid-tick
+end
+
+-- ============================================================ sim events -> toasts
+
+local function handleEvents()
+	local events = sim:drainEvents()
+	view:onEvents(events)
+	for _, ev in events do
+		if DEBUG and ev.type ~= "kill" and ev.type ~= "mix" then
+			print("[Lanternfall] event", ev)
+		end
+		if ev.type == "waveStart" then
+			local def = sim.waves[ev.wave :: number]
+			toast(`Wave {ev.wave}/{#sim.waves}: {def.theme}`, "#BFD4FF")
+			if ev.wave == Config.DEEP_FOG_FROM_WAVE then
+				toast("Deep fog! Every light shrinks by one tile.", "#6E86C4")
+			end
+		elseif ev.type == "waveEnd" then
+			toast(`Wave {ev.wave} cleared: +{ev.bonus} bonus, +{ev.interest} oil, +{ev.keepers} keepers`, "#FFD35C")
+		elseif ev.type == "leak" then
+			toast(`A {ev.kind} reached the gate! -{ev.lives} lives`, "#FF5A4E")
+		elseif ev.type == "boss" then
+			toast(`{Config.ENEMIES[ev.kind :: string].name} approaches!`, "#FF5A4E")
+		elseif ev.type == "pickReady" then
+			toast("Choose a new light or boon!", "#FFD35C")
+		elseif ev.type == "won" then
+			toast("Dawn! The village is safe.", "#5BC83A")
+		elseif ev.type == "lost" then
+			toast("The fog took the gate...", "#FF5A4E")
+		end
+	end
+end
+
+-- ============================================================ HUD snapshot
+
+local function snapshot(player: Player): { [string]: any }
+	local towers = {}
+	for _, t in sim.towers do
+		table.insert(towers, {
+			id = t.id,
+			kind = t.kind,
+			tx = t.tx,
+			ty = t.ty,
+			level = t.level,
+			targeting = t.targeting,
+			upgradeCost = sim:upgradeCost(t),
+			sellValue = sim:sellValue(t),
+			range = sim:towerRange(t),
+		})
+	end
+	local picks = {}
+	for _, opt in sim.pickOptions do
+		if opt.kind == "color" then
+			local tk = Config.TOWER_FOR_COLOR[opt.color]
+			table.insert(picks, { title = `Unlock {Colors.NAMES[opt.color]} light`, text = `{Config.TOWERS[tk].name}: {Config.TOWERS[tk].blurb}`, color = opt.color })
+		else
+			local b = Config.BOONS[opt.boon]
+			table.insert(picks, { title = b.name, text = b.text })
+		end
+	end
+	local costs = {}
+	for _, k in Config.TOWER_ORDER do
+		costs[k] = sim:buildCost(k)
+	end
+	local canCall, callReason = sim:canCallWave()
+	local upcoming = sim:upcomingWave()
+	local nextWave = sim.waves[sim.wave + 1]
+	return {
+		phase = sim.phase,
+		wave = sim.wave,
+		totalWaves = #sim.waves,
+		theme = if upcoming then upcoming.theme else "",
+		nextTheme = if nextWave then nextWave.theme else nil,
+		gold = sim.gold,
+		lives = sim.lives,
+		kills = sim.kills,
+		keepers = sim.keepers,
+		interest = sim:interestPreview(),
+		buildSecs = math.ceil(sim.buildTicksLeft / Fixed.TICK_RATE),
+		callBonus = if sim.phase == "build" then (sim.buildTicksLeft // Fixed.TICK_RATE) * Config.CALL_EARLY_GOLD_PER_SEC else 0,
+		canCall = canCall,
+		callReason = callReason,
+		enemiesLeft = sim:enemiesLeft(),
+		deepFog = sim:deepFog(),
+		speed = speed,
+		colors = sim.colors,
+		costs = costs,
+		towers = towers,
+		picks = picks,
+		owned = Monetization.ownedKeys(player),
+	}
+end
+
+local function sendState()
+	for _, p in Players:GetPlayers() do
+		remotes.State:FireClient(p, snapshot(p))
+	end
+end
+
+-- ============================================================ main loop
+
+local function heartbeat(dt: number)
+	if #Players:GetPlayers() == 0 then
+		return
+	end
+	accumulator += dt * speed
+	local steps = 0
+	while accumulator >= TICK_DT and steps < MAX_STEPS_PER_FRAME do
+		syncHeroes()
+		sim:step()
+		handleEvents()
+		view:onTick()
+		accumulator -= TICK_DT
+		steps += 1
+	end
+	if steps == MAX_STEPS_PER_FRAME then
+		accumulator = 0 -- server is behind; drop time rather than spiral
+	end
+	view:render(accumulator / TICK_DT)
+
+	stateTimer += dt
+	if stateTimer >= Config.STATE_SEND_INTERVAL then
+		stateTimer = 0
+		sendState()
+	end
+end
+
+-- ============================================================ start
+
+function GameSession.start()
+	remotes = Net.get()
+
+	Monetization.onProduct = function(player: Player, key: string): boolean
+		if sim:isOver() then
+			return false
+		end
+		if key == "oilFlask" then
+			sim:grantGold(Config.OIL_FLASK_GOLD)
+			toast(`{player.DisplayName} bought an Oil Flask: +{Config.OIL_FLASK_GOLD} gold`, "#FFD35C")
+			return true
+		elseif key == "secondGate" then
+			sim:grantLives(Config.SECOND_GATE_LIVES)
+			toast(`{player.DisplayName} raised a Second Gate: +{Config.SECOND_GATE_LIVES} lives`, "#5BC83A")
+			return true
+		end
+		return false
+	end
+	Monetization.onPass = function(player: Player, key: string)
+		if key == "vip" then
+			payVip(player)
+		end
+		toast("Pass unlocked! Thank you.", "#5BC83A", player)
+	end
+	Monetization.init()
+
+	GameSession.newNight()
+
+	local function onPlayer(player: Player)
+		sim:addHero(player.UserId)
+		player.CharacterAdded:Connect(function(c)
+			onCharacter(player, c)
+		end)
+		if player.Character then
+			onCharacter(player, player.Character)
+		end
+		task.spawn(Monetization.loadPlayer, player)
+	end
+	Players.PlayerAdded:Connect(onPlayer)
+	for _, p in Players:GetPlayers() do
+		onPlayer(p)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		sim:removeHero(player.UserId)
+		Monetization.unloadPlayer(player)
+		actionBudget[player.UserId] = nil
+	end)
+
+	remotes.Action.OnServerEvent:Connect(onAction)
+	remotes.Shop.OnServerEvent:Connect(function(player: Player, key: any)
+		if type(key) == "string" then
+			Monetization.prompt(player, key)
+		end
+	end)
+
+	RunService.Heartbeat:Connect(heartbeat)
+	print("[Lanternfall] Server started")
+end
+
+return GameSession
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Entry point for the server. Everything lives in the modules next to this script.
+local GameSession = require(script.Parent:WaitForChild("GameSession"))
+GameSession.start()
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">Monetization</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Monetization.luau — STUB Game Pass and Developer Product hooks.
+
+	Setup (Phase 3 of your handout):
+	  1. Creator Dashboard > your experience > Monetization > Passes: create "Lantern VIP" and "Swift Night".
+	  2. Monetization > Developer Products: create "Oil Flask" and "Second Gate".
+	  3. Paste each numeric id into Config.SHOP (ReplicatedStorage > Lanternfall > Config).
+
+	While an id is 0, "buying" it in Studio grants it for free (and prints a warning),
+	so you can test the whole flow before anything exists on the dashboard.
+
+	TODO before launch: record processed PurchaseIds in a DataStore so a product is never
+	granted twice after a server crash (Roblox's recommended ProcessReceipt pattern).
+]]
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Lanternfall"):WaitForChild("Config"))
+
+local Monetization = {}
+
+--- Set by GameSession: grants a product to a player. Return true if granted.
+Monetization.onProduct = nil :: ((player: Player, key: string) -> boolean)?
+--- Set by GameSession: called when a player gets a pass (bought now or owned on join).
+Monetization.onPass = nil :: ((player: Player, key: string) -> ())?
+
+local owned: { [number]: { [string]: boolean } } = {} -- userId -> pass key -> owned
+local processed: { [string]: boolean } = {} -- PurchaseId -> true (in-memory only, see TODO)
+
+local function item(key: string): Config.ShopItem?
+	for _, it in Config.SHOP do
+		if it.key == key then
+			return it
+		end
+	end
+	return nil
+end
+
+local function itemById(kind: string, id: number): Config.ShopItem?
+	for _, it in Config.SHOP do
+		if it.kind == kind and it.id == id and id ~= 0 then
+			return it
+		end
+	end
+	return nil
+end
+
+--- Does this player own the pass (by Config.SHOP key)?
+function Monetization.owns(player: Player, key: string): boolean
+	local t = owned[player.UserId]
+	return t ~= nil and t[key] == true
+end
+
+--- Table of owned pass keys for the HUD.
+function Monetization.ownedKeys(player: Player): { [string]: boolean }
+	return owned[player.UserId] or {}
+end
+
+local function setOwned(player: Player, key: string)
+	owned[player.UserId] = owned[player.UserId] or {}
+	if owned[player.UserId][key] then
+		return
+	end
+	owned[player.UserId][key] = true
+	if Monetization.onPass then
+		Monetization.onPass(player, key)
+	end
+end
+
+--- Call when a player joins: checks which passes they already own.
+function Monetization.loadPlayer(player: Player)
+	owned[player.UserId] = owned[player.UserId] or {}
+	for _, it in Config.SHOP do
+		if it.kind == "pass" and it.id ~= 0 then
+			local ok, has = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, it.id)
+			if ok and has then
+				setOwned(player, it.key)
+			elseif not ok then
+				warn(`[Lanternfall] Could not check pass {it.key}: {has}`)
+			end
+		end
+	end
+end
+
+function Monetization.unloadPlayer(player: Player)
+	owned[player.UserId] = nil
+end
+
+--- Shows the Roblox purchase prompt (or fakes the purchase in Studio for id-0 items).
+function Monetization.prompt(player: Player, key: string)
+	local it = item(key)
+	if not it then
+		return
+	end
+	if it.id == 0 then
+		if RunService:IsStudio() then
+			warn(`[Lanternfall] STUB purchase of "{it.name}" (id 0) granted for testing. Set its id in Config.SHOP.`)
+			if it.kind == "pass" then
+				setOwned(player, it.key)
+			elseif Monetization.onProduct then
+				Monetization.onProduct(player, it.key)
+			end
+		end
+		return
+	end
+	if it.kind == "pass" then
+		MarketplaceService:PromptGamePassPurchase(player, it.id)
+	else
+		MarketplaceService:PromptProductPurchase(player, it.id)
+	end
+end
+
+function Monetization.init()
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, purchased: boolean)
+		local it = itemById("pass", passId)
+		if purchased and it then
+			setOwned(player, it.key)
+		end
+	end)
+
+	-- Developer Products: Roblox calls this until we return PurchaseGranted.
+	MarketplaceService.ProcessReceipt = function(receipt)
+		if processed[receipt.PurchaseId] then
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		local player = Players:GetPlayerByUserId(receipt.PlayerId)
+		local it = itemById("product", receipt.ProductId)
+		if not player or not it or not Monetization.onProduct then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local ok, granted = pcall(Monetization.onProduct, player, it.key)
+		if ok and granted then
+			processed[receipt.PurchaseId] = true
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+end
+
+return Monetization
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">WorldView</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	WorldView.luau — draws the Sim into Workspace (server side, so every player sees the same).
+
+	It only READS the sim. Layout under Workspace:
+	  Lanternfall/
+	    Board/    one Part per tile (attributes TX, TY), rocks, walls, spawn portal, village gate
+	    Towers/   one Model per tower (every part has attributes TowerId, TX, TY)
+	    Enemies/  one ball per creature, named by uid, with an hp bar
+	    Beams/    neon beam parts for towers and heroes
+	    Fx/       short-lived effects
+
+	Coordinates: the board is centred on the world origin, ground top at Y = 0.
+	Sim units -> studs: studs = units / 1024 * Config.TILE_STUDS.
+]]
+
+local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Lanternfall")
+local Colors = require(Shared:WaitForChild("Colors"))
+local Config = require(Shared:WaitForChild("Config"))
+local Fixed = require(Shared:WaitForChild("Fixed"))
+local Map = require(Shared:WaitForChild("Map"))
+local Sim = require(Shared:WaitForChild("Sim"))
+local Theme = require(Shared:WaitForChild("Theme"))
+
+local S = Config.TILE_STUDS
+local TILE = Fixed.TILE
+local ENEMY_Y = 2.2 -- creature centre height above the ground
+local BEAM_Y = 7 -- tower crystal height
+
+local WorldView = {}
+WorldView.__index = WorldView
+
+type EnemyVisual = { part: Part, fill: Frame, lastHp: number, seen: boolean }
+type TowerVisual = { model: Model, crystal: Part, light: PointLight, level: number, beam: Part }
+
+type Fields = {
+	sim: Sim.Sim,
+	root: Folder,
+	board: Folder,
+	towersFolder: Folder,
+	enemiesFolder: Folder,
+	beamsFolder: Folder,
+	fxFolder: Folder,
+	tileParts: { [number]: Part },
+	tileKey: { [number]: number },
+	towerVisuals: { [number]: TowerVisual },
+	enemyVisuals: { [number]: EnemyVisual },
+	heroBeams: { [number]: Part },
+	deepFogShown: boolean?,
+}
+
+export type WorldView = typeof(setmetatable({} :: Fields, WorldView))
+
+-- ============================================================ coordinates
+
+local function boardSize(sim: Sim.Sim): (number, number)
+	return sim.map.width * S, sim.map.height * S
+end
+
+--- Sim units -> world position (Y given).
+function WorldView.toWorld(sim: Sim.Sim, x: number, y: number, height: number): Vector3
+	local w, h = boardSize(sim)
+	return Vector3.new(x / TILE * S - w / 2, height, y / TILE * S - h / 2)
+end
+
+--- World position -> sim units (x, y). Used for hero avatars.
+function WorldView.toUnits(sim: Sim.Sim, pos: Vector3): (number, number)
+	local w, h = boardSize(sim)
+	return (pos.X + w / 2) / S * TILE, (pos.Z + h / 2) / S * TILE
+end
+
+--- True if a world position is over the board.
+function WorldView.onBoard(sim: Sim.Sim, pos: Vector3): boolean
+	local w, h = boardSize(sim)
+	return math.abs(pos.X) < w / 2 and math.abs(pos.Z) < h / 2
+end
+
+local function tileWorld(sim: Sim.Sim, tx: number, ty: number, height: number): Vector3
+	return WorldView.toWorld(sim, Fixed.tileCenter(tx), Fixed.tileCenter(ty), height)
+end
+
+-- ============================================================ helpers
+
+local function part(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	return p
+end
+
+local function folder(name: string, parent: Instance): Folder
+	local f = Instance.new("Folder")
+	f.Name = name
+	f.Parent = parent
+	return f
+end
+
+-- ============================================================ setup
+
+function WorldView.new(sim: Sim.Sim): WorldView
+	local old = workspace:FindFirstChild("Lanternfall")
+	if old then
+		old:Destroy()
+	end
+	local root = folder("Lanternfall", workspace)
+	local self = setmetatable({
+		sim = sim,
+		root = root,
+		board = folder("Board", root),
+		towersFolder = folder("Towers", root),
+		enemiesFolder = folder("Enemies", root),
+		beamsFolder = folder("Beams", root),
+		fxFolder = folder("Fx", root),
+		tileParts = {},
+		tileKey = {},
+		towerVisuals = {},
+		enemyVisuals = {},
+		heroBeams = {},
+		deepFogShown = nil,
+	} :: Fields, WorldView)
+	self:setupLighting()
+	self:buildBoard()
+	return self
+end
+
+--[[
+	Look: warm lantern light against cool blue fog (design/art-direction.md).
+	  * Twilight sky + raised blue ambient, so the whole board stays readable on phones.
+	  * Lit tiles are bright and warm (tile colour), fog tiles are blue (tile colour).
+	  * Towers / hero lanterns / village gate use PointLights without shadows (cheap on mobile).
+	  * Bloom makes Neon crystals and beams glow; ColorCorrection adds a slight cool grade.
+	Lighting.Technology can't be set from a script: the place file sets it to Future.
+]]
+function WorldView.setupLighting(self: WorldView)
+	Lighting.ClockTime = 19.6 -- just after sunset: blue sky, not pitch black
+	Lighting.GeographicLatitude = 30
+	Lighting.Brightness = 1.2
+	Lighting.Ambient = Color3.fromRGB(78, 88, 130)
+	Lighting.OutdoorAmbient = Color3.fromRGB(96, 110, 160)
+	Lighting.EnvironmentDiffuseScale = 0.4
+	Lighting.EnvironmentSpecularScale = 0.3
+	Lighting.ExposureCompensation = 0.15
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.4
+
+	local function effect(className: string, name: string): any
+		local e = Lighting:FindFirstChild(name) or Lighting:FindFirstChildOfClass(className)
+		if not e then
+			e = Instance.new(className)
+			e.Name = name
+			e.Parent = Lighting
+		end
+		return e
+	end
+
+	local atmo = effect("Atmosphere", "LanternfallAtmosphere")
+	atmo.Density = 0.28
+	atmo.Offset = 0.1
+	atmo.Color = Theme.fog.light
+	atmo.Decay = Theme.fog.mid
+	atmo.Glare = 0
+	atmo.Haze = 1.2
+
+	local bloom = effect("BloomEffect", "LanternfallBloom")
+	bloom.Intensity = 0.7
+	bloom.Size = 28
+	bloom.Threshold = 1.4
+
+	local cc = effect("ColorCorrectionEffect", "LanternfallGrade")
+	cc.Brightness = 0.02
+	cc.Contrast = 0.12
+	cc.Saturation = 0.2
+	cc.TintColor = Color3.fromRGB(236, 240, 255)
+end
+
+function WorldView.buildBoard(self: WorldView)
+	local sim = self.sim
+	local m = sim.map
+	local w, h = boardSize(sim)
+
+	for ty = 0, m.height - 1 do
+		for tx = 0, m.width - 1 do
+			local i = ty * m.width + tx
+			local kind = m.tiles[i]
+			local tile = part({
+				Name = `Tile_{tx}_{ty}`,
+				Size = Vector3.new(S, 1, S),
+				Position = tileWorld(sim, tx, ty, -0.5),
+				Material = if kind == Map.Tile.Path then Enum.Material.Sand else Enum.Material.Grass,
+				Color = Theme.ground.grassDark,
+			})
+			tile:SetAttribute("TX", tx)
+			tile:SetAttribute("TY", ty)
+			tile:SetAttribute("Buildable", kind == Map.Tile.Ground)
+			tile.Parent = self.board
+			self.tileParts[i] = tile
+			self.tileKey[i] = -1
+
+			if kind == Map.Tile.Rock then
+				local rock = part({
+					Name = "Rock",
+					Shape = Enum.PartType.Ball,
+					Size = Vector3.new(S * 0.8, S * 0.6, S * 0.8),
+					Position = tileWorld(sim, tx, ty, 1.2),
+					Material = Enum.Material.Slate,
+					Color = Theme.ground.stone,
+				})
+				rock:SetAttribute("TX", tx)
+				rock:SetAttribute("TY", ty)
+				rock.Parent = self.board
+			end
+		end
+	end
+
+	-- Dark fog floor under and around the board, so the edge doesn't look like a cliff into nothing.
+	part({
+		Name = "FogFloor",
+		Size = Vector3.new(w + 200, 1, h + 200),
+		Position = Vector3.new(0, -2, 0),
+		Material = Enum.Material.SmoothPlastic,
+		Color = Theme.fog.deep,
+		CanQuery = false,
+	}).Parent = self.board
+
+	-- Invisible walls keep heroes on the board.
+	local wallH = 30
+	local walls = {
+		{ Vector3.new(w + 2, wallH, 1), Vector3.new(0, wallH / 2, -h / 2 - 0.5) },
+		{ Vector3.new(w + 2, wallH, 1), Vector3.new(0, wallH / 2, h / 2 + 0.5) },
+		{ Vector3.new(1, wallH, h + 2), Vector3.new(-w / 2 - 0.5, wallH / 2, 0) },
+		{ Vector3.new(1, wallH, h + 2), Vector3.new(w / 2 + 0.5, wallH / 2, 0) },
+	}
+	for _, wall in walls do
+		part({ Name = "Wall", Size = wall[1], Position = wall[2], Transparency = 1, CanQuery = false }).Parent = self.board
+	end
+
+	-- Spawn portal (where the fog creatures come from).
+	local sx, sy = m.spawn % m.width, m.spawn // m.width
+	part({
+		Name = "SpawnPortal",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.6, S * 0.95, S * 0.95),
+		CFrame = CFrame.new(tileWorld(sim, sx, sy, 0.3)) * CFrame.Angles(0, 0, math.rad(90)),
+		Material = Enum.Material.Neon,
+		Color = Theme.enemy.veiler,
+		CanCollide = false,
+		CanQuery = false,
+	}).Parent = self.board
+
+	-- Village gate = the main base. Creatures that reach it cost lives.
+	local ex, ey = m.exit % m.width, m.exit // m.width
+	local gate = Instance.new("Model")
+	gate.Name = "VillageGate"
+	local base = tileWorld(sim, ex, ey, 0)
+	for _, dz in { -S * 0.4, S * 0.4 } do
+		part({ Name = "Post", Size = Vector3.new(1.2, 8, 1.2), Position = base + Vector3.new(0, 4, dz), Material = Enum.Material.Wood, Color = Theme.ground.wood }).Parent = gate
+	end
+	part({ Name = "Roof", Size = Vector3.new(2.4, 1.4, S * 1.1), Position = base + Vector3.new(0, 8.4, 0), Material = Enum.Material.WoodPlanks, Color = Theme.ground.roof }).Parent = gate
+	local lantern = part({ Name = "Lantern", Shape = Enum.PartType.Ball, Size = Vector3.new(1.4, 1.4, 1.4), Position = base + Vector3.new(0, 7, 0), Material = Enum.Material.Neon, Color = Theme.ui.gold, CanCollide = false })
+	local pl = Instance.new("PointLight")
+	pl.Range = 18
+	pl.Brightness = 3
+	pl.Color = Theme.ui.gold
+	pl.Parent = lantern
+	lantern.Parent = gate
+	gate.Parent = self.board
+end
+
+--- Removes everything this view created.
+function WorldView.destroy(self: WorldView)
+	self.root:Destroy()
+end
+
+-- ============================================================ per tick
+
+--- Call after every sim:step(): syncs tiles, towers, creatures and beams.
+function WorldView.onTick(self: WorldView)
+	self:syncTiles()
+	self:syncTowers()
+	self:syncEnemies()
+	self:syncHeroBeams()
+end
+
+local function mixColor(mask: number): Color3?
+	if mask == 0 then
+		return nil
+	end
+	local mix = Colors.mixOf(mask)
+	if mix ~= "none" then
+		return Theme.mix[mix]
+	end
+	return Theme.light[mask]
+end
+
+function WorldView.syncTiles(self: WorldView)
+	local sim = self.sim
+	sim:ensureLight()
+	local m = sim.map
+	for i, tile in self.tileParts do
+		local lit = sim.lightCount[i] > 0
+		local mask = sim.beamMask[i]
+		local key = (if lit then 8 else 0) + mask
+		if key ~= self.tileKey[i] then
+			self.tileKey[i] = key
+			local isPath = m.tiles[i] == Map.Tile.Path
+			local c = if isPath
+				then (if lit then Theme.ground.pathLit else Theme.ground.pathDark)
+				else (if lit then Theme.ground.grassLit else Theme.ground.grassDark)
+			local tint = mixColor(mask)
+			if tint then
+				c = c:Lerp(tint, 0.55)
+			end
+			tile.Color = c
+		end
+	end
+end
+
+local function makeTowerModel(self: WorldView, t: Sim.Tower): TowerVisual
+	local sim = self.sim
+	local def = Config.TOWERS[t.kind]
+	local color = Theme.light[def.color]
+	local base = tileWorld(sim, t.tx, t.ty, 0)
+	local model = Instance.new("Model")
+	model.Name = `Tower_{t.id}`
+
+	local plinth = part({ Name = "Plinth", Size = Vector3.new(S * 0.8, 1.6, S * 0.8), Position = base + Vector3.new(0, 0.8, 0), Material = Enum.Material.Cobblestone, Color = Theme.ground.stone })
+	local pillar = part({ Name = "Pillar", Size = Vector3.new(1.6, 4.2, 1.6), Position = base + Vector3.new(0, 3.7, 0), Material = Enum.Material.Wood, Color = Theme.ground.wood })
+	local crystal = part({
+		Name = "Crystal",
+		Size = Vector3.new(1.8, 2.4, 1.8),
+		CFrame = CFrame.new(base + Vector3.new(0, BEAM_Y, 0)) * CFrame.Angles(0, math.rad(45), 0),
+		Material = Enum.Material.Neon,
+		Color = color,
+		CanCollide = false,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = 2.2
+	light.Shadows = false -- shadows from many lights are expensive on mobile
+	light.Parent = crystal
+
+	for _, p in { plinth, pillar, crystal } do
+		p:SetAttribute("TowerId", t.id)
+		p:SetAttribute("TX", t.tx)
+		p:SetAttribute("TY", t.ty)
+		p.Parent = model
+	end
+	model.PrimaryPart = plinth
+	model.Parent = self.towersFolder
+
+	local beam = part({ Name = `Beam_{t.id}`, Size = Vector3.new(0.35, 0.35, 1), Material = Enum.Material.Neon, Color = color, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1 })
+	beam.Parent = self.beamsFolder
+
+	return { model = model, crystal = crystal, light = light, level = 0, beam = beam }
+end
+
+function WorldView.syncTowers(self: WorldView)
+	local sim = self.sim
+	local present: { [number]: boolean } = {}
+	for _, t in sim.towers do
+		present[t.id] = true
+		local v = self.towerVisuals[t.id]
+		if not v then
+			v = makeTowerModel(self, t)
+			self.towerVisuals[t.id] = v
+		end
+		if v.level ~= t.level then
+			v.level = t.level
+			local s = 1 + (t.level - 1) * 0.3
+			v.crystal.Size = Vector3.new(1.8 * s, 2.4 * s, 1.8 * s)
+			v.model:SetAttribute("Level", t.level)
+		end
+		v.light.Range = math.min(60, sim:lightRadius(t) / TILE * S + 4)
+
+		-- Beam: a neon bar from the crystal to the target.
+		local target = t.target
+		if target and target.alive then
+			local from = tileWorld(sim, t.tx, t.ty, BEAM_Y)
+			local to = WorldView.toWorld(sim, target.x, target.y, ENEMY_Y)
+			local len = (to - from).Magnitude
+			v.beam.Size = Vector3.new(0.25 + 0.1 * t.level, 0.25 + 0.1 * t.level, len)
+			v.beam.CFrame = CFrame.lookAt(from:Lerp(to, 0.5), to)
+			v.beam.Transparency = 0.15
+		else
+			v.beam.Transparency = 1
+		end
+	end
+	for id, v in self.towerVisuals do
+		if not present[id] then
+			v.model:Destroy()
+			v.beam:Destroy()
+			self.towerVisuals[id] = nil
+		end
+	end
+end
+
+local function makeEnemy(self: WorldView, e: Sim.Enemy): EnemyVisual
+	local size = e.def.size * S
+	local p = part({
+		Name = `{e.kind}_{e.uid}`,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(size, size, size),
+		Material = if e.def.boss then Enum.Material.Slate else Enum.Material.SmoothPlastic,
+		Color = Theme.enemy[e.kind] or Color3.new(1, 1, 1),
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+	})
+	-- Glowing eyes so creatures read in the dark.
+	local eyes = Instance.new("PointLight")
+	eyes.Range = size * 0.9
+	eyes.Brightness = 0.8
+	eyes.Color = Theme.fog.glow
+	eyes.Parent = p
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(40, 6)
+	gui.StudsOffset = Vector3.new(0, size / 2 + 1, 0)
+	gui.AlwaysOnTop = true
+	gui.Parent = p
+	local back = Instance.new("Frame")
+	back.Size = UDim2.fromScale(1, 1)
+	back.BackgroundColor3 = Theme.ui.ink
+	back.BorderSizePixel = 0
+	back.Parent = gui
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = if e.def.boss then Theme.ui.warn else Theme.ui.go
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+
+	p.Position = WorldView.toWorld(self.sim, e.x, e.y, ENEMY_Y)
+	p.Parent = self.enemiesFolder
+	return { part = p, fill = fill, lastHp = -1, seen = true }
+end
+
+function WorldView.syncEnemies(self: WorldView)
+	local present: { [number]: boolean } = {}
+	for _, e in self.sim.enemies do
+		if not e.alive then
+			continue
+		end
+		present[e.uid] = true
+		local v = self.enemyVisuals[e.uid]
+		if not v then
+			v = makeEnemy(self, e)
+			self.enemyVisuals[e.uid] = v
+		end
+		if v.lastHp ~= e.hp then
+			v.lastHp = e.hp
+			v.fill.Size = UDim2.fromScale(math.clamp(e.hp / e.maxHp, 0, 1), 1)
+		end
+		if v.seen ~= e.seen then
+			v.seen = e.seen
+			-- Creatures hidden in fog are faint ghosts: the towers can't see them.
+			v.part.Transparency = if e.seen then 0 else 0.45
+		end
+	end
+	for uid, v in self.enemyVisuals do
+		if not present[uid] then
+			v.part:Destroy()
+			self.enemyVisuals[uid] = nil
+		end
+	end
+end
+
+function WorldView.syncHeroBeams(self: WorldView)
+	local sim = self.sim
+	for userId, h in sim.heroes do
+		local beam = self.heroBeams[userId]
+		if not beam then
+			beam = part({ Name = `HeroStrike_{userId}`, Size = Vector3.new(0.3, 0.3, 1), Material = Enum.Material.Neon, Color = Theme.hero, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1 })
+			beam.Parent = self.beamsFolder
+			self.heroBeams[userId] = beam
+		end
+		local target = h.target
+		if h.active and target and target.alive then
+			local from = WorldView.toWorld(sim, h.x, h.y, 3)
+			local to = WorldView.toWorld(sim, target.x, target.y, ENEMY_Y)
+			beam.Size = Vector3.new(0.3, 0.3, (to - from).Magnitude)
+			beam.CFrame = CFrame.lookAt(from:Lerp(to, 0.5), to)
+			beam.Transparency = 0.25
+		else
+			beam.Transparency = 1
+		end
+	end
+	for userId, beam in self.heroBeams do
+		if not sim.heroes[userId] then
+			beam:Destroy()
+			self.heroBeams[userId] = nil
+		end
+	end
+end
+
+-- ============================================================ per frame
+
+--- Smoothly moves creature balls between sim ticks. alpha = 0..1 through the current tick.
+function WorldView.render(self: WorldView, alpha: number)
+	local sim = self.sim
+	for _, e in sim.enemies do
+		local v = self.enemyVisuals[e.uid]
+		if v and e.alive then
+			local x = e.px + (e.x - e.px) * alpha
+			local y = e.py + (e.y - e.py) * alpha
+			v.part.Position = WorldView.toWorld(sim, x, y, ENEMY_Y)
+		end
+	end
+end
+
+-- ============================================================ effects
+
+--- A quick glowing ball that grows and fades. Used for kills, amber bursts, staggers.
+function WorldView.flash(self: WorldView, x: number, y: number, color: Color3, size: number)
+	local p = part({
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1, 1, 1),
+		Position = WorldView.toWorld(self.sim, x, y, ENEMY_Y),
+		Material = Enum.Material.Neon,
+		Color = color,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 0.2,
+	})
+	p.Parent = self.fxFolder
+	TweenService:Create(p, TweenInfo.new(0.35), { Size = Vector3.new(size, size, size), Transparency = 1 }):Play()
+	Debris:AddItem(p, 0.4)
+end
+
+--- Draws effects for sim events (called by GameSession with each tick's events).
+function WorldView.onEvents(self: WorldView, events: { Sim.SimEvent })
+	for _, ev in events do
+		if ev.type == "kill" and ev.x and ev.y then
+			self:flash(ev.x, ev.y, Theme.ui.gold, 3)
+		elseif ev.type == "burst" and ev.x and ev.y then
+			self:flash(ev.x, ev.y, Theme.mix.amber, Config.AMBER_BURST_RADIUS / TILE * S * 2)
+		elseif ev.type == "stagger" and ev.x and ev.y then
+			self:flash(ev.x, ev.y, Theme.mix.white, 6)
+		end
+	end
+end
+
+return WorldView
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000019"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000018"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000017"><Properties><string name="Name">LanternfallClient</string></Properties><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">CameraRig</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	CameraRig.luau — a tilted top-down camera over the board that gently follows your hero.
+	Mouse wheel zooms. Tune the numbers below.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local OFFSET = Vector3.new(0, 78, 46) -- camera position relative to the point it looks at
+local FOLLOW = 0.3 -- 0 = fixed on board centre, 1 = locked on hero
+local ZOOM_MIN, ZOOM_MAX = 0.55, 1.4
+local FOV = 55
+
+local CameraRig = {}
+
+function CameraRig.start()
+	local camera = workspace.CurrentCamera
+	local zoom = 1
+	local focus = Vector3.zero
+
+	UserInputService.InputChanged:Connect(function(input, processed)
+		if not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
+			zoom = math.clamp(zoom - input.Position.Z * 0.08, ZOOM_MIN, ZOOM_MAX)
+		end
+	end)
+
+	RunService:BindToRenderStep("LanternfallCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		camera = workspace.CurrentCamera
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.FieldOfView = FOV
+		local character = Players.LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local target = Vector3.zero
+		if root then
+			target = Vector3.new(root.Position.X, 0, root.Position.Z) * FOLLOW
+		end
+		focus = focus:Lerp(target, math.min(1, dt * 4))
+		camera.CFrame = CFrame.lookAt(focus + OFFSET * zoom, focus)
+	end)
+end
+
+return CameraRig
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Hud.luau — the on-screen interface, built in code (no hand-made GUI needed).
+
+	  Top bar     wave, theme, gold, lives, oil (interest), keepers, timer
+	  Bottom bar  tower buttons (1/2/3), hire keeper, call wave, speed, shop
+	  Right panel the selected tower: upgrade / sell / targeting
+	  Centre      1-of-3 pick cards, end-of-night panel, shop
+	  Toasts      short messages from the server
+
+	The HUD never changes the game itself. Buttons call the handlers given to Hud.new,
+	which send actions to the server.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Lanternfall")
+local Config = require(Shared:WaitForChild("Config"))
+local Theme = require(Shared:WaitForChild("Theme"))
+
+export type Handlers = {
+	action: (payload: { [string]: any }) -> (),
+	selectBuild: (kind: string?) -> (),
+	deselect: () -> (),
+	shop: (key: string) -> (),
+}
+
+export type UiState = { buildKind: string?, selectedTowerId: number? }
+
+local Hud = {}
+
+local FONT = Enum.Font.GothamBold
+local FONT_BODY = Enum.Font.Gotham
+
+-- ============================================================ tiny GUI helpers
+
+local function make(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	for _, c in children or {} do
+		c.Parent = inst
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function corner(px: number): UICorner
+	return make("UICorner", { CornerRadius = UDim.new(0, px) })
+end
+
+local function stroke(color: Color3, thickness: number): UIStroke
+	return make("UIStroke", { Color = color, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+end
+
+local function label(props: { [string]: any }): TextLabel
+	local base: { [string]: any } = { BackgroundTransparency = 1, Font = FONT, TextColor3 = Theme.ui.textLight, TextScaled = true, Size = UDim2.fromOffset(100, 24) }
+	for k, v in props do
+		base[k] = v
+	end
+	return make("TextLabel", base)
+end
+
+local function button(text: string, color: Color3, size: UDim2, onClick: () -> ()): TextButton
+	local b = make("TextButton", {
+		Text = text,
+		Size = size,
+		BackgroundColor3 = color,
+		Font = FONT,
+		TextColor3 = Theme.ui.textLight,
+		TextScaled = true,
+		AutoButtonColor = true,
+	}, {
+		corner(8),
+		stroke(Theme.ui.ink, 2),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }),
+	})
+	b.Activated:Connect(onClick)
+	return b
+end
+
+local function panel(props: { [string]: any }): Frame
+	local base: { [string]: any } = { BackgroundColor3 = Theme.ui.night, BackgroundTransparency = 0.1 }
+	for k, v in props do
+		base[k] = v
+	end
+	return make("Frame", base, { corner(10), stroke(Theme.ui.ink, 3) })
+end
+
+local function list(dir: Enum.FillDirection, padding: number, align: Enum.HorizontalAlignment?): UIListLayout
+	return make("UIListLayout", {
+		FillDirection = dir,
+		Padding = UDim.new(0, padding),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = align or Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+	})
+end
+
+-- ============================================================ build
+
+function Hud.new(h: Handlers)
+	local gui = make("ScreenGui", {
+		Name = "LanternfallHud",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
+	})
+	-- Scale everything with screen height so phones and PCs both fit.
+	local scale = make("UIScale", { Parent = gui })
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		scale.Scale = math.clamp(cam.ViewportSize.Y / 720, 0.55, 1.25)
+	end
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	rescale()
+
+	-- ---------------------------------------------------- top bar
+	local top = panel({ Name = "TopBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(820, 44), Parent = gui })
+	list(Enum.FillDirection.Horizontal, 14).Parent = top
+	local waveL = label({ Size = UDim2.fromOffset(120, 30), LayoutOrder = 1, Parent = top })
+	local themeL = label({ Size = UDim2.fromOffset(230, 26), LayoutOrder = 2, TextColor3 = Theme.fog.glow, Font = FONT_BODY, Parent = top })
+	local goldL = label({ Size = UDim2.fromOffset(90, 30), LayoutOrder = 3, TextColor3 = Theme.ui.gold, Parent = top })
+	local livesL = label({ Size = UDim2.fromOffset(80, 30), LayoutOrder = 4, TextColor3 = Theme.ui.warn, Parent = top })
+	local oilL = label({ Size = UDim2.fromOffset(90, 26), LayoutOrder = 5, TextColor3 = Color3.fromHex("#E8A33A"), Parent = top })
+	local timerL = label({ Size = UDim2.fromOffset(110, 26), LayoutOrder = 6, Parent = top })
+
+	-- ---------------------------------------------------- toasts
+	local toastBox = make("Frame", { Name = "Toasts", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 58), Size = UDim2.fromOffset(600, 160), Parent = gui })
+	make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = toastBox })
+
+	-- ---------------------------------------------------- bottom bar
+	local bottom = panel({ Name = "BottomBar", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(930, 70), Parent = gui })
+	list(Enum.FillDirection.Horizontal, 8).Parent = bottom
+
+	local towerButtons: { [string]: TextButton } = {}
+	for i, kind in Config.TOWER_ORDER do
+		local def = Config.TOWERS[kind]
+		local b = button("", Theme.light[def.color]:Lerp(Theme.ui.ink, 0.35), UDim2.fromOffset(140, 56), function()
+			h.selectBuild(kind)
+		end)
+		b.LayoutOrder = i
+		b.Parent = bottom
+		towerButtons[kind] = b
+	end
+	local keeperB = button("", Theme.ui.wood, UDim2.fromOffset(130, 56), function()
+		h.action({ type = "hireKeeper" })
+	end)
+	keeperB.LayoutOrder = 10
+	keeperB.Parent = bottom
+	local callB = button("", Theme.ui.go, UDim2.fromOffset(150, 56), function()
+		h.action({ type = "callWave" })
+	end)
+	callB.LayoutOrder = 11
+	callB.Parent = bottom
+	local currentSpeed = 1
+	local speedB = button("1x", Theme.ui.info, UDim2.fromOffset(60, 56), function()
+		local i = table.find(Config.SPEEDS, currentSpeed) or 1
+		h.action({ type = "setSpeed", speed = Config.SPEEDS[i % #Config.SPEEDS + 1] })
+	end)
+	speedB.LayoutOrder = 12
+	speedB.Parent = bottom
+	local shopOpen = false
+	local shopPanel: Frame
+	local shopB = button("Shop", Color3.fromHex("#FF7AA8"), UDim2.fromOffset(80, 56), function()
+		shopOpen = not shopOpen
+		shopPanel.Visible = shopOpen
+	end)
+	shopB.LayoutOrder = 13
+	shopB.Parent = bottom
+
+	-- Build-mode hint + cancel (above the bottom bar).
+	local buildHint = panel({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -86), Size = UDim2.fromOffset(460, 36), Visible = false, Parent = gui })
+	list(Enum.FillDirection.Horizontal, 8).Parent = buildHint
+	local buildHintL = label({ Size = UDim2.fromOffset(330, 24), Font = FONT_BODY, Parent = buildHint })
+	button("Cancel", Theme.ui.warn, UDim2.fromOffset(90, 28), function()
+		h.selectBuild(nil)
+	end).Parent = buildHint
+
+	-- ---------------------------------------------------- selected tower panel
+	local towerPanel = panel({ Name = "TowerPanel", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(220, 230), Visible = false, Parent = gui })
+	list(Enum.FillDirection.Vertical, 8).Parent = towerPanel
+	local tpName = label({ Size = UDim2.fromOffset(200, 28), LayoutOrder = 1, Parent = towerPanel })
+	local tpInfo = label({ Size = UDim2.fromOffset(200, 20), LayoutOrder = 2, Font = FONT_BODY, Parent = towerPanel })
+	local selectedId: number? = nil
+	local selectedTargeting = "first"
+	local upB = button("Upgrade", Theme.ui.go, UDim2.fromOffset(200, 40), function()
+		if selectedId then
+			h.action({ type = "upgrade", towerId = selectedId })
+		end
+	end)
+	upB.LayoutOrder = 3
+	upB.Parent = towerPanel
+	local tgB = button("Target: First", Theme.ui.info, UDim2.fromOffset(200, 36), function()
+		if selectedId then
+			local order = { "first", "last", "strong" }
+			local i = table.find(order, selectedTargeting) or 1
+			h.action({ type = "setTargeting", towerId = selectedId, mode = order[i % 3 + 1] })
+		end
+	end)
+	tgB.LayoutOrder = 4
+	tgB.Parent = towerPanel
+	local sellB = button("Sell", Theme.ui.warn, UDim2.fromOffset(200, 36), function()
+		if selectedId then
+			h.action({ type = "sell", towerId = selectedId })
+			h.deselect()
+		end
+	end)
+	sellB.LayoutOrder = 5
+	sellB.Parent = towerPanel
+	local closeB = button("Close", Theme.ui.disabled, UDim2.fromOffset(200, 30), function()
+		h.deselect()
+	end)
+	closeB.LayoutOrder = 6
+	closeB.Parent = towerPanel
+
+	-- ---------------------------------------------------- pick cards
+	local pickPanel = panel({ Name = "Picks", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(720, 250), Visible = false, Parent = gui })
+	label({ Text = "Choose one", Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 8), Parent = pickPanel })
+	local pickRow = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -60), Parent = pickPanel })
+	list(Enum.FillDirection.Horizontal, 12).Parent = pickRow
+	local pickCards: { TextButton } = {}
+	for i = 1, 3 do
+		local b = button("", Theme.ui.wood, UDim2.fromOffset(220, 180), function()
+			h.action({ type = "pick", index = i })
+		end)
+		b.TextScaled = false
+		b.TextSize = 18
+		b.TextWrapped = true
+		b.LayoutOrder = i
+		b.Parent = pickRow
+		pickCards[i] = b
+	end
+
+	-- ---------------------------------------------------- end panel
+	local endPanel = panel({ Name = "EndPanel", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(460, 200), Visible = false, Parent = gui })
+	list(Enum.FillDirection.Vertical, 12).Parent = endPanel
+	local endTitle = label({ Size = UDim2.fromOffset(420, 44), LayoutOrder = 1, Parent = endPanel })
+	local endInfo = label({ Size = UDim2.fromOffset(420, 26), LayoutOrder = 2, Font = FONT_BODY, Parent = endPanel })
+	local againB = button("Play again", Theme.ui.go, UDim2.fromOffset(200, 50), function()
+		h.action({ type = "restart" })
+	end)
+	againB.LayoutOrder = 3
+	againB.Parent = endPanel
+
+	-- ---------------------------------------------------- shop
+	shopPanel = panel({ Name = "Shop", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(520, 330), Visible = false, Parent = gui })
+	list(Enum.FillDirection.Vertical, 8).Parent = shopPanel
+	label({ Text = "Lantern Shop", Size = UDim2.fromOffset(480, 34), LayoutOrder = 0, Parent = shopPanel })
+	local shopButtons: { [string]: TextButton } = {}
+	for i, it in Config.SHOP do
+		local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(490, 50), LayoutOrder = i, Parent = shopPanel })
+		label({ Text = `{it.name}  ({if it.kind == "pass" then "pass" else "item"})`, TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(340, 24), Parent = row })
+		label({ Text = it.text, TextXAlignment = Enum.TextXAlignment.Left, Font = FONT_BODY, TextColor3 = Theme.fog.glow, Position = UDim2.fromOffset(0, 26), Size = UDim2.fromOffset(340, 20), Parent = row })
+		local b = button(`R$ {it.priceHint}`, Theme.ui.go, UDim2.fromOffset(130, 44), function()
+			h.shop(it.key)
+		end)
+		b.Position = UDim2.fromOffset(355, 3)
+		b.Parent = row
+		shopButtons[it.key] = b
+	end
+	local shopClose = button("Close", Theme.ui.disabled, UDim2.fromOffset(160, 34), function()
+		shopOpen = false
+		shopPanel.Visible = false
+	end)
+	shopClose.LayoutOrder = 99
+	shopClose.Parent = shopPanel
+
+	-- ---------------------------------------------------- controls hint (PC)
+	label({
+		Text = "WASD move your Keeper | 1-3 build | click tower to select | R upgrade | X sell | T target | G call wave | F speed | Q cancel",
+		Font = FONT_BODY,
+		TextScaled = false,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Theme.fog.mist,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 10, 1, -84),
+		Size = UDim2.fromOffset(700, 16),
+		Parent = gui,
+	})
+
+	-- ============================================================ API
+
+	local api = {}
+	local toastCount = 0
+
+	--- Refreshes everything from the latest server snapshot.
+	function api.update(state: { [string]: any }, ui: UiState)
+		local over = state.phase == "won" or state.phase == "lost"
+		waveL.Text = `Wave {state.wave}/{state.totalWaves}`
+		themeL.Text = if state.phase == "build" then `Next: {state.theme}` else state.theme
+		goldL.Text = `{state.gold} gold`
+		livesL.Text = `{state.lives} lives`
+		oilL.Text = `+{state.interest} oil`
+		if state.phase == "build" then
+			timerL.Text = `Build {state.buildSecs}s`
+		elseif state.phase == "wave" then
+			timerL.Text = `{state.enemiesLeft} left`
+		else
+			timerL.Text = ""
+		end
+		timerL.TextColor3 = if state.deepFog then Theme.fog.mist else Theme.ui.textLight
+
+		for _, kind in Config.TOWER_ORDER do
+			local def = Config.TOWERS[kind]
+			local b = towerButtons[kind]
+			local unlocked = table.find(state.colors, def.color) ~= nil
+			local cost = state.costs[kind]
+			local key = table.find(Config.TOWER_ORDER, kind)
+			b.Text = if unlocked then `[{key}] {def.name}\n{cost} gold` else `{def.name}\nlocked`
+			b.BackgroundColor3 = if not unlocked
+				then Theme.ui.disabled
+				elseif ui.buildKind == kind then Theme.light[def.color]
+				else Theme.light[def.color]:Lerp(Theme.ui.ink, 0.35)
+			b.TextTransparency = if unlocked and state.gold >= cost then 0 else 0.45
+		end
+		keeperB.Text = `Keeper {state.keepers}/{Config.KEEPER_CAP}\n{Config.KEEPER_COST} gold`
+		if state.phase == "build" then
+			callB.Text = `[G] Call wave\n+{state.callBonus} gold`
+		else
+			callB.Text = if state.canCall then "[G] Next wave\nnow" else "[G] Next wave\nnot yet"
+		end
+		callB.BackgroundColor3 = if state.canCall then Theme.ui.go else Theme.ui.disabled
+		currentSpeed = state.speed
+		speedB.Text = `{state.speed}x`
+
+		for key, b in shopButtons do
+			if state.owned[key] then
+				b.Text = "Owned"
+				b.BackgroundColor3 = Theme.ui.disabled
+			end
+		end
+
+		buildHint.Visible = ui.buildKind ~= nil
+		if ui.buildKind then
+			buildHintL.Text = `Click a grass tile to build {Config.TOWERS[ui.buildKind].name}`
+		end
+
+		-- Selected tower panel.
+		local sel = nil
+		for _, t in state.towers do
+			if t.id == ui.selectedTowerId then
+				sel = t
+			end
+		end
+		selectedId = if sel then sel.id else nil
+		towerPanel.Visible = sel ~= nil
+		if sel then
+			local def = Config.TOWERS[sel.kind]
+			selectedTargeting = sel.targeting
+			tpName.Text = `{def.name}  L{sel.level}`
+			tpInfo.Text = def.blurb
+			upB.Text = if sel.upgradeCost then `[R] Upgrade ({sel.upgradeCost})` else "Max level"
+			upB.BackgroundColor3 = if sel.upgradeCost and state.gold >= sel.upgradeCost then Theme.ui.go else Theme.ui.disabled
+			tgB.Text = `[T] Target: {sel.targeting}`
+			sellB.Text = `[X] Sell (+{sel.sellValue})`
+		end
+
+		-- Picks.
+		pickPanel.Visible = #state.picks > 0 and not over
+		for i, card in pickCards do
+			local p = state.picks[i]
+			card.Visible = p ~= nil
+			if p then
+				card.Text = `{p.title}\n\n{p.text}`
+				card.BackgroundColor3 = if p.color then Theme.light[p.color]:Lerp(Theme.ui.ink, 0.3) else Theme.ui.wood
+			end
+		end
+
+		-- End of night.
+		endPanel.Visible = over
+		if over then
+			endTitle.Text = if state.phase == "won" then "Dawn breaks. You held the gate!" else "The fog took the gate"
+			endTitle.TextColor3 = if state.phase == "won" then Theme.ui.go else Theme.ui.warn
+			endInfo.Text = `Waves {state.wave}/{state.totalWaves}  |  Creatures {state.kills}  |  Lives {state.lives}`
+		end
+	end
+
+	--- Shows a short message that fades after a few seconds.
+	function api.toast(text: string, colorHex: string?)
+		toastCount += 1
+		local t = label({
+			LayoutOrder = toastCount,
+			Text = text,
+			Size = UDim2.fromOffset(580, 26),
+			BackgroundTransparency = 0.25,
+			BackgroundColor3 = Theme.ui.ink,
+			TextColor3 = if colorHex then Color3.fromHex(colorHex) else Theme.ui.textLight,
+			Font = FONT,
+			Parent = toastBox,
+		})
+		corner(6).Parent = t
+		local kids = toastBox:GetChildren()
+		if #kids > 6 then -- keep at most 5 toasts
+			for _, k in kids do
+				if k:IsA("TextLabel") and k ~= t then
+					k:Destroy()
+					break
+				end
+			end
+		end
+		task.delay(3, function()
+			if t.Parent then
+				TweenService:Create(t, TweenInfo.new(0.5), { TextTransparency = 1, BackgroundTransparency = 1 }):Play()
+				task.wait(0.6)
+				t:Destroy()
+			end
+		end)
+	end
+
+	return api
+end
+
+export type Hud = typeof(Hud.new(({} :: any) :: Handlers))
+
+return Hud
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Input</string><ProtectedString name="Source"><![CDATA[--!strict
+--[[
+	Input.luau — mouse, touch and keyboard for building and selecting towers.
+
+	  * pick a tower type (HUD button or keys 1-3), then click/tap a grass tile to build it.
+	    Build mode stays on so you can place several; Q, right-click or Cancel ends it.
+	  * click/tap a tower to select it (panel on the right).
+	  * R upgrade, X sell, T targeting, G call wave, F speed.
+	  * WASD / thumbstick moves your Keeper (normal Roblox controls).
+
+	A see-through ghost with a range ring follows the mouse in build mode (PC only).
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Lanternfall")
+local Config = require(Shared:WaitForChild("Config"))
+local Fixed = require(Shared:WaitForChild("Fixed"))
+local Theme = require(Shared:WaitForChild("Theme"))
+
+local Input = {}
+
+export type Callbacks = {
+	action: (payload: { [string]: any }) -> (),
+	changed: () -> (), -- UI state changed (refresh HUD)
+}
+
+local S = Config.TILE_STUDS
+
+function Input.new(cb: Callbacks)
+	local state = {
+		buildKind = nil :: string?,
+		selectedTowerId = nil :: number?,
+	}
+	local latest: { [string]: any }? = nil -- last server snapshot
+
+	-- -------------------------------------------------- ghost preview
+	local ghost = Instance.new("Part")
+	ghost.Name = "LanternfallGhost"
+	ghost.Anchored = true
+	ghost.CanCollide = false
+	ghost.CanQuery = false
+	ghost.CanTouch = false
+	ghost.Material = Enum.Material.ForceField
+	ghost.Size = Vector3.new(S * 0.8, 6, S * 0.8)
+	ghost.Transparency = 1
+	ghost.Parent = workspace
+
+	local ring = Instance.new("Part")
+	ring.Name = "LanternfallRange"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.Material = Enum.Material.SmoothPlastic
+	ring.Transparency = 1
+	ring.Parent = workspace
+
+	-- -------------------------------------------------- helpers
+
+	local function board(): Instance?
+		local root = workspace:FindFirstChild("Lanternfall")
+		return root
+	end
+
+	--- Raycasts from a screen point onto the board. Returns tile x, y and the tower id if any.
+	local function pick(screenPos: Vector2, viewport: boolean): (number?, number?, number?, BasePart?)
+		local root = board()
+		if not root then
+			return nil, nil, nil, nil
+		end
+		local cam = workspace.CurrentCamera
+		local ray = if viewport then cam:ViewportPointToRay(screenPos.X, screenPos.Y) else cam:ScreenPointToRay(screenPos.X, screenPos.Y)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { root:FindFirstChild("Board") :: Instance, root:FindFirstChild("Towers") :: Instance }
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+		if not hit then
+			return nil, nil, nil, nil
+		end
+		local p = hit.Instance
+		local tx = p:GetAttribute("TX") :: number?
+		local ty = p:GetAttribute("TY") :: number?
+		local towerId = p:GetAttribute("TowerId") :: number?
+		if tx and ty and not towerId and latest then
+			for _, t in latest.towers do
+				if t.tx == tx and t.ty == ty then
+					towerId = t.id
+				end
+			end
+		end
+		return tx, ty, towerId, p :: BasePart
+	end
+
+	local function selectBuild(kind: string?)
+		if kind and latest then
+			local def = Config.TOWERS[kind]
+			if not table.find(latest.colors, def.color) then
+				return -- locked
+			end
+		end
+		state.buildKind = if state.buildKind == kind then nil else kind
+		if state.buildKind then
+			state.selectedTowerId = nil
+		end
+		cb.changed()
+	end
+
+	local function deselect()
+		state.buildKind = nil
+		state.selectedTowerId = nil
+		cb.changed()
+	end
+
+	local function click(screenPos: Vector2)
+		local tx, ty, towerId = pick(screenPos, false)
+		if tx == nil or ty == nil then
+			return
+		end
+		if towerId then
+			state.buildKind = nil
+			state.selectedTowerId = towerId
+			cb.changed()
+		elseif state.buildKind then
+			cb.action({ type = "build", kind = state.buildKind, x = tx, y = ty })
+		else
+			state.selectedTowerId = nil
+			cb.changed()
+		end
+	end
+
+	-- -------------------------------------------------- input events
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+			click(Vector2.new(input.Position.X, input.Position.Y))
+		elseif t == Enum.UserInputType.MouseButton2 then
+			deselect()
+		elseif t == Enum.UserInputType.Keyboard then
+			local k = input.KeyCode
+			local sel = state.selectedTowerId
+			if k == Enum.KeyCode.One then
+				selectBuild(Config.TOWER_ORDER[1])
+			elseif k == Enum.KeyCode.Two then
+				selectBuild(Config.TOWER_ORDER[2])
+			elseif k == Enum.KeyCode.Three then
+				selectBuild(Config.TOWER_ORDER[3])
+			elseif k == Enum.KeyCode.Q then
+				deselect()
+			elseif k == Enum.KeyCode.G then
+				cb.action({ type = "callWave" })
+			elseif k == Enum.KeyCode.F and latest then
+				local i = table.find(Config.SPEEDS, latest.speed) or 1
+				cb.action({ type = "setSpeed", speed = Config.SPEEDS[i % #Config.SPEEDS + 1] })
+			elseif k == Enum.KeyCode.R and sel then
+				cb.action({ type = "upgrade", towerId = sel })
+			elseif k == Enum.KeyCode.X and sel then
+				cb.action({ type = "sell", towerId = sel })
+				deselect()
+			elseif k == Enum.KeyCode.T and sel and latest then
+				for _, tw in latest.towers do
+					if tw.id == sel then
+						local order = { "first", "last", "strong" }
+						local i = table.find(order, tw.targeting) or 1
+						cb.action({ type = "setTargeting", towerId = sel, mode = order[i % 3 + 1] })
+					end
+				end
+			end
+		end
+	end)
+
+	-- Ghost + range ring follow the mouse in build mode; ring also shows the selected tower's range.
+	RunService.RenderStepped:Connect(function()
+		ghost.Transparency = 1
+		ring.Transparency = 1
+		if not latest then
+			return
+		end
+		local tx, ty, rangeUnits, color
+		if state.buildKind and UserInputService.MouseEnabled then
+			local mtx, mty, towerId, partHit = pick(UserInputService:GetMouseLocation(), true)
+			if mtx and mty and not towerId and partHit then
+				local def = Config.TOWERS[state.buildKind]
+				tx, ty, rangeUnits = mtx, mty, def.range
+				local buildable = partHit:GetAttribute("Buildable") == true
+				color = Theme.light[def.color]
+				ghost.Color = if buildable then color else Theme.ui.warn
+				ghost.Transparency = 0.4
+			end
+		elseif state.selectedTowerId then
+			for _, t in latest.towers do
+				if t.id == state.selectedTowerId then
+					tx, ty, rangeUnits = t.tx, t.ty, t.range
+					color = Theme.light[Config.TOWERS[t.kind].color]
+				end
+			end
+		end
+		if tx and ty and rangeUnits then
+			local w, h = Config.MAP.rows[1]:len() * S, #Config.MAP.rows * S
+			local pos = Vector3.new((tx + 0.5) * S - w / 2, 0, (ty + 0.5) * S - h / 2)
+			ghost.Position = pos + Vector3.new(0, 3, 0)
+			local d = rangeUnits / Fixed.TILE * S * 2
+			ring.Size = Vector3.new(0.05, d, d)
+			ring.CFrame = CFrame.new(pos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			ring.Color = color or Theme.ui.textLight
+			ring.Transparency = 0.88
+		end
+	end)
+
+	local api = {}
+	api.state = state
+	api.selectBuild = selectBuild
+	api.deselect = deselect
+	function api.setLatest(s: { [string]: any })
+		latest = s
+		-- Drop the selection if that tower was sold.
+		if state.selectedTowerId then
+			local found = false
+			for _, t in s.towers do
+				if t.id == state.selectedTowerId then
+					found = true
+				end
+			end
+			if not found then
+				state.selectedTowerId = nil
+			end
+		end
+	end
+	return api
+end
+
+return Input
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000016"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Entry point for each player. Wires the camera, input and HUD to the server's remotes.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Lanternfall")
+local Net = require(Shared:WaitForChild("Net"))
+
+local CameraRig = require(script.Parent:WaitForChild("CameraRig"))
+local Hud = require(script.Parent:WaitForChild("Hud"))
+local Input = require(script.Parent:WaitForChild("Input"))
+
+local remotes = Net.get()
+local latest: { [string]: any }? = nil
+
+local hud: any
+local input: any
+
+local function refresh()
+	if latest then
+		hud.update(latest, input.state)
+	end
+end
+
+local function sendAction(payload: { [string]: any })
+	remotes.Action:FireServer(payload)
+end
+
+input = Input.new({ action = sendAction, changed = refresh })
+hud = Hud.new({
+	action = sendAction,
+	selectBuild = input.selectBuild,
+	deselect = input.deselect,
+	shop = function(key: string)
+		remotes.Shop:FireServer(key)
+	end,
+})
+
+remotes.State.OnClientEvent:Connect(function(state)
+	latest = state
+	input.setLatest(state)
+	refresh()
+end)
+
+remotes.Toast.OnClientEvent:Connect(function(text: string, colorHex: string?)
+	hud.toast(text, colorHex)
+end)
+
+CameraRig.start()
+]]></ProtectedString></Properties></Item></Item></Item></Item></roblox>

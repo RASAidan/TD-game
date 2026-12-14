@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Lanternfall: maps and enemies mockups</title>
+<style>
+:root{--ink:#1A1226;--parch:#FFF3DC;--night:#22284A;--fog:#0E1630;--glow:#BFD4FF;--gold:#FFD35C}
+*{box-sizing:border-box}body{margin:0;background:#141a33;color:#FFF8E6;font:15px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:24px 32px;background:linear-gradient(#0E1630,#22284A)}h1{margin:0;font-size:28px}h2{margin:32px 32px 8px;font-size:22px}
+.sub{opacity:.75;margin-top:4px}nav a{color:var(--gold);margin-right:16px}
+.wrap{padding:0 32px 40px}.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:20px}
+.card{background:#1F2D57;border:3px solid var(--ink);border-radius:16px;padding:14px;box-shadow:0 4px 0 var(--ink)}
+.card h3{margin:0 0 2px;font-size:18px}.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:700;color:var(--ink);margin-right:6px}
+canvas{width:100%;border-radius:10px;border:2px solid var(--ink);display:block;margin:8px 0;image-rendering:pixelated}
+.small{font-size:13px;opacity:.85}.legend{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;margin:8px 32px}
+.legend span i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:4px;vertical-align:-2px;border:1px solid #0006}
+.enemies{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.en{background:#1F2D57;border:3px solid var(--ink);border-radius:14px;padding:10px;display:flex;gap:10px}
+.en .pics{display:flex;flex-direction:column;gap:6px;align-items:center}.en svg{background:#2a3a6e;border-radius:10px}
+.en .ink{background:var(--parch)}.en h4{margin:0;font-size:15px}.en p{margin:3px 0;font-size:12.5px}
+.reg{font-size:11px;font-weight:700;color:var(--gold)}
+.boss{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.boss .card p{margin:4px 0;font-size:13px}.aff{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.aff div{background:#2a1e3e;border:2px solid var(--ink);border-radius:10px;padding:8px;font-size:12.5px}
+.inktest{display:flex;flex-wrap:wrap;gap:10px;background:var(--parch);padding:14px;border-radius:14px;border:3px solid var(--ink)}
+.inktest figure{margin:0;text-align:center;color:var(--ink);font-size:11px;width:64px}
+</style></head><body>
+<header><h1>Lanternfall: maps and enemies (draft 1)</h1><div class="sub">Rendered straight from <code>config/maps.json</code>, <code>regions.json</code> and <code>creatures-v3.json</code>. Arrows show the route from each gate; dashed tiles are moving lanes.</div>
+<nav><a href="#maps">Maps</a><a href="#ink">Silhouette test</a><a href="#roster">Roster</a><a href="#affixes">Affixes & elites</a><a href="#bosses">Bosses</a></nav></header>
+<h2 id="maps">Signature map per region</h2>
+<div class="legend" id="legend"></div>
+<div class="wrap"><div class="maps" id="maps-grid"></div></div>
+<h2 id="ink">Silhouette test (48 px, solid ink)</h2>
+<div class="wrap"><div class="inktest" id="ink-grid"></div><p class="small">Rule: every creature must be identifiable from this row alone.</p></div>
+<h2 id="roster">Roster</h2><div class="wrap"><div class="enemies" id="en-grid"></div></div>
+<h2 id="affixes">Affixes (new) and elites</h2><div class="wrap"><div class="aff" id="aff-grid"></div><p class="small" id="crowned"></p></div>
+<h2 id="bosses">Hollowbeasts and Dusk Lords</h2><div class="wrap"><div class="boss" id="boss-grid"></div></div>
+<script>
+const MAPS=__MAPS__, REGIONS=__REGIONS__, CR=__CREATURES__;
+const regionById=Object.fromEntries(REGIONS.regions.map(r=>[r.id,r]));
+const FEAT={'~':['#5b5560','rock'],'L':['#E9E2D0','landmark'],'w':['#3d7f9a','water'],'=':['#8A5A34','boardwalk'],'m':['#d8e3ee','mirror'],'x':['#C9A2FF','crystal'],'c':['#05060d','chasm'],'f':['#6E86C4','fog well'],'h':['#FFE27A','shrine'],'t':['#FF8A3C','emberwood tree'],'b':['#B07A3A','bell'],'i':['#BFE6FF','ice path'],'l':['#F2B630','ruined lamp'],'g':['#9ad08a','moving lane'],'S':['#FF5A4E','gate (spawn)'],'E':['#FFF4C7','village gate']};
+document.getElementById('legend').innerHTML=Object.entries(FEAT).map(([k,[c,n]])=>`<span><i style="background:${c}"></i>${n} <code>${k}</code></span>`).join('');
+function drawMap(m,cv){const T=22,W=m.width,H=m.height;cv.width=W*T;cv.height=H*T;const x=cv.getContext('2d');const reg=regionById[m.region],p=reg.palette;
+ for(let r=0;r<H;r++)for(let c=0;c<W;c++){const ch=m.rows[r][c];let col=p.ground;
+  if(ch=='.'||ch=='S'||ch=='E')col=p.path; else if(ch=='w')col=p.water||'#3d7f9a'; else if(ch=='i')col=p.ice||'#BFE6FF'; else if(FEAT[ch]&&ch!='S'&&ch!='E'&&ch!='g'&&ch!='=')col=(ch=='~'?shade(p.ground,-40):FEAT[ch][0]); else if(ch=='g')col=p.path; else if(ch=='=')col='#8A5A34';
+  x.fillStyle=((r+c)%2&&ch=='#')?shade(col,8):col;x.fillRect(c*T,r*T,T,T);
+  const cx=c*T+T/2,cy=r*T+T/2;x.lineWidth=2;
+  if(ch=='g'){x.setLineDash([4,3]);x.strokeStyle='#1A1226';x.strokeRect(c*T+2,r*T+2,T-4,T-4);x.setLineDash([])}
+  if(ch=='S'){x.fillStyle='#FF5A4E';x.beginPath();x.arc(cx,cy,8,0,7);x.fill();x.fillStyle='#fff';x.font='bold 10px sans-serif';x.textAlign='center';x.fillText('S',cx,cy+4)}
+  if(ch=='E'){x.fillStyle='#FFF4C7';x.shadowColor='#FFD35C';x.shadowBlur=14;x.fillRect(c*T+3,r*T+3,T-6,T-6);x.shadowBlur=0}
+  if(ch=='h'){glow(x,cx,cy,'#FFE27A');x.fillStyle='#C9C1B4';x.fillRect(cx-4,cy-8,8,16)}
+  if(ch=='t'){x.fillStyle='#2f4a2a';x.beginPath();x.moveTo(cx,cy-10);x.lineTo(cx+8,cy+7);x.lineTo(cx-8,cy+7);x.fill();x.fillStyle='#FF8A3C';x.fillRect(cx-2,cy+2,4,8)}
+  if(ch=='f'){x.strokeStyle='#BFD4FF';x.beginPath();x.arc(cx,cy,7,0,7);x.stroke();x.beginPath();x.arc(cx,cy,3,0,7);x.stroke()}
+  if(ch=='m'){x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.moveTo(c*T+4,r*T+T-4);x.lineTo(c*T+T-4,r*T+4);x.stroke()}
+  if(ch=='x'){glow(x,cx,cy,'#C9A2FF');x.fillStyle='#E9DAFF';x.beginPath();x.moveTo(cx,cy-9);x.lineTo(cx+6,cy);x.lineTo(cx,cy+9);x.lineTo(cx-6,cy);x.fill()}
+  if(ch=='b'){x.fillStyle='#B07A3A';x.beginPath();x.arc(cx,cy,7,Math.PI,0);x.lineTo(cx+8,cy+5);x.lineTo(cx-8,cy+5);x.fill()}
+  if(ch=='l'){x.fillStyle='#5a4a2a';x.fillRect(cx-2,cy-8,4,14);x.fillStyle='#F2B630';x.beginPath();x.arc(cx,cy-8,4,0,7);x.fill()}
+ }
+ // landmark label
+ let lx=0,ly=0,n=0;for(let r=0;r<H;r++)for(let c=0;c<W;c++)if(m.rows[r][c]=='L'){lx+=c;ly+=r;n++}
+ if(n){x.fillStyle='#1A1226';x.font='bold 11px sans-serif';x.textAlign='center';x.fillText('★',(lx/n+.5)*T,(ly/n+.5)*T+4)}
+ // flow arrows (BFS from exit, all lanes open)
+ const walk=ch=>'.SE=ig'.includes(ch),dist=new Map(),q=[m.exit];dist.set(m.exit+'',0);
+ while(q.length){const [cx,cy]=q.shift();for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k=[nx,ny]+'';if(dist.has(k)||!walk(m.rows[ny][nx]))continue;dist.set(k,dist.get([cx,cy]+'')+1);q.push([nx,ny])}}
+ x.fillStyle='rgba(26,18,38,.55)';for(let r=0;r<H;r++)for(let c=0;c<W;c++){const d=dist.get([c,r]+'');if(d===undefined||d===0||(r*7+c*3)%3)continue;let best=null;for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){const v=dist.get([c+dx,r+dy]+'');if(v!==undefined&&v<d){best=[dx,dy];break}}
+  if(best){const cx=c*T+T/2,cy=r*T+T/2;x.save();x.translate(cx,cy);x.rotate(Math.atan2(best[1],best[0]));x.beginPath();x.moveTo(5,0);x.lineTo(-3,-4);x.lineTo(-3,4);x.fill();x.restore()}}
+}
+function glow(x,cx,cy,c){const g=x.createRadialGradient(cx,cy,1,cx,cy,22);g.addColorStop(0,c+'cc');g.addColorStop(1,c+'00');x.fillStyle=g;x.fillRect(cx-22,cy-22,44,44)}
+function shade(h,a){const n=parseInt(h.slice(1),16);let r=(n>>16)+a,g=((n>>8)&255)+a,b=(n&255)+a;r=Math.max(0,Math.min(255,r));g=Math.max(0,Math.min(255,g));b=Math.max(0,Math.min(255,b));return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}
+const mg=document.getElementById('maps-grid');
+MAPS.maps.forEach(m=>{const reg=regionById[m.region];const d=document.createElement('div');d.className='card';
+ d.innerHTML=`<span class="tag" style="background:${reg.palette.accent}">R${m.region} ${reg.name}</span><span class="small">${m.width}×${m.height} · ${m.spawns.length} gate${m.spawns.length>1?'s':''}</span><h3>${m.name}</h3><canvas></canvas>
+ <p class="small"><b>Gimmick:</b> ${m.gimmick}</p><p class="small"><b>★ Landmark:</b> ${m.landmark}</p><p class="small"><b>Look:</b> ${reg.identity}</p>
+ <p class="small"><b>Creatures:</b> ${m.waveThemes.join(', ')} · <b>3-star challenge:</b> ${m.starChallenge}</p>`;
+ mg.appendChild(d);drawMap(m,d.querySelector('canvas'))});
+// creature silhouettes: simple primitives per id
+const S={
+mistling:'<ellipse cx="32" cy="38" rx="18" ry="15"/><ellipse cx="24" cy="54" rx="5" ry="3"/><ellipse cx="40" cy="54" rx="5" ry="3"/>',
+skitter:'<ellipse cx="34" cy="24" rx="12" ry="9"/><path d="M26 28 L14 58 M30 30 L24 58 M38 30 L42 58 M42 28 L54 58" stroke-width="3.5" fill="none"/>',
+shellback:'<ellipse cx="32" cy="42" rx="24" ry="14"/><path d="M10 40 Q32 8 54 40 Z"/><rect x="24" y="12" width="16" height="10" rx="3"/>',
+murkwing:'<ellipse cx="32" cy="32" rx="8" ry="9"/><path d="M26 30 L2 18 L8 30 L2 42 L26 36 Z M38 30 L62 18 L56 30 L62 42 L38 36 Z"/>',
+twinnie:'<circle cx="22" cy="34" r="14"/><circle cx="42" cy="34" r="14"/>',
+veiler:'<path d="M32 6 Q48 10 46 30 L56 56 L42 48 L32 60 L22 48 L8 56 L18 30 Q16 10 32 6 Z"/>',
+sootflock:'<circle cx="32" cy="14" r="5"/><circle cx="24" cy="24" r="4.5"/><circle cx="40" cy="24" r="4.5"/><circle cx="16" cy="34" r="4"/><circle cx="48" cy="34" r="4"/><circle cx="9" cy="44" r="3.5"/><circle cx="55" cy="44" r="3.5"/><circle cx="32" cy="30" r="4"/>',
+grubjaw:'<ellipse cx="36" cy="38" rx="22" ry="14"/><circle cx="16" cy="36" r="13"/><circle cx="16" cy="36" r="6" fill="#fff"/>',
+seepling:'<ellipse cx="32" cy="52" rx="24" ry="7"/><rect x="29" y="18" width="6" height="34"/><circle cx="32" cy="16" r="7"/>',
+glumspout:'<path d="M22 58 Q14 40 22 26 L22 10 L42 10 L42 26 Q50 40 42 58 Z"/><path d="M42 18 Q58 18 58 32 L52 32 Q52 24 42 24 Z"/>',
+lullmother:'<path d="M12 34 Q12 8 32 8 Q52 8 52 34 Z"/><path d="M16 34 Q14 46 18 58 M24 34 Q22 48 26 60 M32 34 Q32 48 30 60 M40 34 Q42 48 38 60 M48 34 Q50 46 46 58" stroke-width="3" fill="none"/>',
+lidback:'<path d="M8 46 Q8 14 32 12 Q56 14 56 46 Z"/><path d="M14 46 L6 58 M24 46 L20 58 M40 46 L44 58 M50 46 L58 58" stroke-width="3.5" fill="none"/>',
+wickthief:'<ellipse cx="32" cy="46" rx="10" ry="11"/><rect x="22" y="6" width="20" height="18" rx="5"/><path d="M24 40 L22 24 M40 40 L42 24" stroke-width="3.5" fill="none"/>',
+hillroller:'<circle cx="32" cy="36" r="22"/><path d="M14 30 Q32 22 50 30" stroke="#2a3a6e" stroke-width="3" fill="none"/>',
+glimmerkoi:'<path d="M6 34 Q24 18 44 30 L58 20 L56 34 L58 48 L44 38 Q24 50 6 34 Z"/><path d="M8 32 Q2 22 6 14 M8 36 Q2 46 6 54" stroke-width="2" fill="none"/>',
+reedwraith:'<rect x="26" y="14" width="12" height="46" rx="5"/><path d="M32 16 Q34 4 46 6 L56 12 L44 12 Q40 14 38 18 Z"/>',
+ashgrub:'<circle cx="12" cy="40" r="9"/><circle cx="25" cy="38" r="10"/><circle cx="39" cy="40" r="10"/><circle cx="52" cy="42" r="8"/>',
+smoulderkin:'<rect x="20" y="30" width="24" height="28" rx="6"/><rect x="26" y="20" width="12" height="12"/><path d="M28 18 Q20 10 28 4 Q40 0 36 10 Q46 6 44 16 Z"/>',
+rimeskater:'<ellipse cx="32" cy="36" rx="24" ry="11"/><circle cx="12" cy="30" r="8"/><path d="M8 52 L56 52 M8 56 L56 56" stroke-width="3" fill="none"/>',
+bellhusher:'<path d="M10 52 Q10 10 32 8 Q54 10 54 52 Z"/><rect x="28" y="2" width="8" height="8" rx="3"/>',
+gildling:'<path d="M18 22 L46 22 L50 52 L14 52 Z"/><path d="M22 6 L42 6 L44 20 L20 20 Z"/><path d="M32 6 Q40 -4 50 4" stroke-width="4" fill="none"/>',
+lampwight:'<path d="M26 20 Q32 12 38 20 L42 58 L22 58 Z"/><path d="M40 30 L58 6" stroke-width="3" fill="none"/><circle cx="58" cy="6" r="5"/>',
+prismite:'<ellipse cx="32" cy="44" rx="20" ry="12"/><path d="M14 40 L10 18 L20 36 L22 10 L28 34 L34 6 L36 34 L44 12 L44 36 L54 18 L50 40 Z"/>',
+starlingEcho:'<path d="M32 10 L37 26 L54 26 L40 36 L46 52 L32 42 L18 52 L24 36 L10 26 L27 26 Z"/><path d="M52 46 L58 50 L52 56" opacity=".4"/>',
+tidewalker:'<path d="M14 26 Q32 4 50 26 Z"/><rect x="26" y="26" width="12" height="12"/><path d="M28 38 L22 62 M36 38 L42 62" stroke-width="3" fill="none"/>',
+dreamcalf:'<ellipse cx="30" cy="36" rx="24" ry="16"/><path d="M52 34 L62 24 L60 36 L62 48 Z"/>'
+};
+const all=[...CR.coreRework.map(c=>({...c,core:true})),...CR.regional];
+const ink=document.getElementById('ink-grid');
+all.forEach(c=>{ink.insertAdjacentHTML('beforeend',`<figure><svg width="48" height="48" viewBox="0 0 64 64" fill="#1A1226" stroke="#1A1226">${S[c.id]||''}</svg><figcaption>${c.id}</figcaption></figure>`)});
+const eg=document.getElementById('en-grid');
+all.forEach(c=>{const reg=c.region?regionById[c.region]:null;const tint=reg?reg.palette.accent:'#BFD4FF';
+ eg.insertAdjacentHTML('beforeend',`<div class="en"><div class="pics"><svg width="72" height="72" viewBox="0 0 64 64"><defs><radialGradient id="g_${c.id}" cx=".45" cy=".35"><stop offset="0" stop-color="#BFD4FF"/><stop offset="1" stop-color="#3B4F8A"/></radialGradient></defs><g fill="url(#g_${c.id})" stroke="${tint}" stroke-width="1.5">${S[c.id]||''}</g><circle cx="28" cy="32" r="2.5" fill="#FFF4C7"/><circle cx="36" cy="32" r="2.5" fill="#FFF4C7"/></svg></div>
+ <div><div class="reg">${c.core?'CORE':('REGION '+c.region+' · '+reg.name)}${c.was?' · was '+c.was:''}</div><h4>${c.id}</h4><p><i>${c.shape}</i></p><p>${c.rule||c.hook}</p>${c.counters?`<p><b>Counter:</b> ${c.counters}</p>`:''}${c.hp?`<p class="small">HP ${c.hp} · speed ${c.speed} · armor ${c.armor} · fear ${c.fear} · threat ${c.threat}</p>`:''}</div></div>`)});
+document.getElementById('aff-grid').innerHTML=CR.affixesAdd.map(a=>`<div><b>${a.id}</b> <span class="small">(x${(a.threatMult_bp/10000).toFixed(2)} threat)</span><br>${a.effect}<br><i class="small">Read: ${a.read}</i></div>`).join('')+CR.elites.roaming.map(e=>`<div style="background:#3a1e2e"><b>Elite: ${e.id}</b><br>${e.rule}<br><i class="small">${e.shape}</i></div>`).join('');
+document.getElementById('crowned').textContent=CR.elites.crownedRule;
+document.getElementById('boss-grid').innerHTML=CR.hollowbeasts.map(b=>`<div class="card"><span class="tag" style="background:${regionById[b.region].palette.accent}">Hollowbeast · R${b.region}</span><h3>${b.id}</h3><p><i>${b.shape}</i></p><p>${b.rule}</p></div>`).join('')+CR.duskLords.map(b=>`<div class="card" style="background:#2a1e3e"><span class="tag" style="background:${regionById[b.region].palette.accent}">Dusk Lord · R${b.region}</span><h3>${b.title}</h3><p><i>${b.shape}</i></p>${b.phases.map(p=>`<p>• ${p}</p>`).join('')}<p><b>Counter:</b> ${b.counter}</p></div>`).join('');
+</script></body></html>

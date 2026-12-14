@@ -1,0 +1,546 @@
+{
+ "version": 1,
+ "lighthouse": {
+  "note": "Account level. Stars are the skill gate (never sold). Coins + timer are the speed gate (money helps). Each level unlocks options, not just numbers.",
+  "levels": [
+   {
+    "level": 1,
+    "stars": 0,
+    "coins": 0,
+    "timerSeconds": 0,
+    "maxTowerLevel": 6,
+    "defenseTiles": 0,
+    "unlocks": [
+     "beacon",
+     "flare",
+     "prism",
+     "campaign region 1",
+     "hero (starter)",
+     "walls (8 per night)",
+     "emberMortar"
+    ]
+   },
+   {
+    "level": 2,
+    "stars": 6,
+    "coins": 500,
+    "timerSeconds": 1800,
+    "maxTowerLevel": 7,
+    "defenseTiles": 0,
+    "unlocks": [
+     "sunburst",
+     "quickNight",
+     "Kindling (House sorting)",
+     "belt slot 1",
+     "glowcapGarden"
+    ]
+   },
+   {
+    "level": 3,
+    "stars": 15,
+    "coins": 1500,
+    "timerSeconds": 7200,
+    "maxTowerLevel": 8,
+    "defenseTiles": 0,
+    "unlocks": [
+     "sparkcoil",
+     "longNight",
+     "guilds",
+     "House Oaths",
+     "charm slot",
+     "kiteLantern",
+     "menderLantern"
+    ]
+   },
+   {
+    "level": 4,
+    "stars": 30,
+    "coins": 4000,
+    "timerSeconds": 21600,
+    "maxTowerLevel": 9,
+    "defenseTiles": 0,
+    "unlocks": [
+     "bellows",
+     "pilgrimage",
+     "coop",
+     "region 2",
+     "any patron in casual",
+     "lantern slot",
+     "cinderTrap",
+     "bellTower"
+    ]
+   },
+   {
+    "level": 5,
+    "stars": 50,
+    "coins": 9000,
+    "timerSeconds": 43200,
+    "maxTowerLevel": 10,
+    "defenseTiles": 40,
+    "unlocks": [
+     "fogRaid",
+     "fogSending",
+     "3rd builder",
+     "hero item tier 3",
+     "belt slot 2",
+     "wardstone",
+     "12 walls"
+    ]
+   },
+   {
+    "level": 6,
+    "stars": 80,
+    "coins": 18000,
+    "timerSeconds": 86400,
+    "maxTowerLevel": 11,
+    "defenseTiles": 48,
+    "unlocks": [
+     "ranked",
+     "region 3",
+     "tower talents (L10)",
+     "relic slot",
+     "mirrorPost"
+    ]
+   },
+   {
+    "level": 7,
+    "stars": 120,
+    "coins": 35000,
+    "timerSeconds": 129600,
+    "maxTowerLevel": 12,
+    "defenseTiles": 56,
+    "unlocks": [
+     "2 Mythic towers per night",
+     "region 4",
+     "hero item tier 4"
+    ]
+   },
+   {
+    "level": 8,
+    "stars": 170,
+    "coins": 60000,
+    "timerSeconds": 172800,
+    "maxTowerLevel": 13,
+    "defenseTiles": 64,
+    "unlocks": [
+     "Wonder",
+     "4th builder",
+     "region 5"
+    ]
+   },
+   {
+    "level": 9,
+    "stars": 230,
+    "coins": 100000,
+    "timerSeconds": 259200,
+    "maxTowerLevel": 14,
+    "defenseTiles": 72,
+    "unlocks": [
+     "2 Invocations per night",
+     "region 6",
+     "hero item tier 5"
+    ]
+   },
+   {
+    "level": 10,
+    "stars": 300,
+    "coins": 160000,
+    "timerSeconds": 345600,
+    "maxTowerLevel": 15,
+    "defenseTiles": 80,
+    "unlocks": [
+     "region 7 (Hushlands)",
+     "Lord Keeper title"
+    ]
+   }
+  ],
+  "titles": {
+   "1": "Cadet",
+   "4": "Keeper",
+   "7": "Warden",
+   "10": "Lord Keeper"
+  }
+ },
+ "builders": {
+  "village": {
+   "base": 2,
+   "lighthouse5": 3,
+   "lighthouse8": 4,
+   "earlyFourthGems": 1000,
+   "note": "Gems only get the 4th builder before Lighthouse 8"
+  },
+  "workshop": {
+   "note": "Tower and hero upgrades use Workshop slots, not village builders",
+   "slotsByWorkshopLevel": {
+    "1": 1,
+    "4": 2,
+    "8": 3
+   }
+  }
+ },
+ "buildings": [
+  {
+   "id": "oilPress",
+   "maxLevel": 10,
+   "maxByLighthouse": "lighthouseLevel",
+   "coinsPerHour": {
+    "type": "exp",
+    "a": 30,
+    "b": 1.3,
+    "x0": 1,
+    "round": 1
+   },
+   "capacityHours": 4,
+   "upgrade": {
+    "coins": {
+     "type": "exp",
+     "a": 200,
+     "b": 1.8,
+     "x0": 2,
+     "round": 50
+    },
+    "timerSeconds": {
+     "type": "exp",
+     "a": 600,
+     "b": 1.9,
+     "x0": 2,
+     "round": 60,
+     "max": 259200
+    }
+   }
+  },
+  {
+   "id": "workshop",
+   "maxLevel": 10,
+   "maxByLighthouse": "lighthouseLevel",
+   "timerReduction_bp": {
+    "type": "linear",
+    "a": 0,
+    "b": 300,
+    "x0": 1,
+    "note": "-3% upgrade timers per level"
+   },
+   "upgrade": {
+    "coins": {
+     "type": "exp",
+     "a": 300,
+     "b": 1.8,
+     "x0": 2,
+     "round": 50
+    },
+    "timerSeconds": {
+     "type": "exp",
+     "a": 900,
+     "b": 1.9,
+     "x0": 2,
+     "round": 60,
+     "max": 259200
+    }
+   }
+  },
+  {
+   "id": "houseHall",
+   "maxLevel": 5,
+   "maxByLighthouse": "ceil(lighthouseLevel/2)",
+   "houseQuestsPerDay": [
+    1,
+    1,
+    2,
+    2,
+    3
+   ],
+   "upgrade": {
+    "coins": [
+     0,
+     2000,
+     8000,
+     25000,
+     60000
+    ],
+    "timerSeconds": [
+     0,
+     14400,
+     43200,
+     86400,
+     172800
+    ]
+   }
+  },
+  {
+   "id": "watchfire",
+   "note": "Guild building; upgraded by guild siege rewards, not coins. Becomes the guild Wonder."
+  },
+  {
+   "id": "smudgesNook",
+   "note": "Rescued creature pets from Smudge Day and Waking. Cosmetic."
+  },
+  {
+   "id": "hallOfLamps",
+   "note": "Season monuments. Cosmetic."
+  },
+  {
+   "id": "wonder",
+   "unlock": {
+    "lighthouse": 8
+   },
+   "stages": 5,
+   "cost": {
+    "coins": [
+     20000,
+     40000,
+     60000,
+     80000,
+     100000
+    ],
+    "timerSeconds": [
+     86400,
+     172800,
+     259200,
+     345600,
+     432000
+    ]
+   },
+   "power": "none, looks only"
+  }
+ ],
+ "houses": {
+  "ids": [
+   "aldervane",
+   "brannock",
+   "vantry",
+   "thornwood",
+   "elsmere"
+  ],
+  "switch": {
+   "freeSwitches": 1,
+   "cooldownDays": 14,
+   "keepsRenown": true,
+   "note": "Renown stays with the House you earned it in"
+  },
+  "renown": {
+   "maxLevel": 20,
+   "xpToLevel": {
+    "type": "pow",
+    "a": 100,
+    "b": 1.3,
+    "note": "XP to reach level x = 100 * x^1.3"
+   },
+   "sources": "economy.nightRewards.renown + House quests; never sold, no boosters",
+   "unlocks": {
+    "1": "House Oath 1",
+    "3": "this House's patron in all modes",
+    "5": "this House's starter hero",
+    "8": "second Lesser Light set",
+    "10": "this patron's Mythic tower",
+    "12": "House Oath 2 (season content)",
+    "15": "Herald summon (mythic-layer.md)",
+    "20": "Wonder skin and banner charge"
+   },
+   "patronPower_bp": {
+    "type": "linear",
+    "a": 10000,
+    "b": 200,
+    "x0": 1,
+    "max": 14000,
+    "note": "Light Power strength +2% per Renown level, max +40%. Earned only."
+   }
+  }
+ },
+ "patrons": [
+  {
+   "id": "solenne",
+   "house": "aldervane",
+   "power": {
+    "id": "daybreak",
+    "text": "5 s flash: reveal all, stun 2 s"
+   }
+  },
+  {
+   "id": "vharak",
+   "house": "brannock",
+   "power": {
+    "id": "emberfall",
+    "text": "fire on one lane: 400 damage over 3 s"
+   }
+  },
+  {
+   "id": "ilyth",
+   "house": "vantry",
+   "power": {
+    "id": "frozenHour",
+    "text": "freeze all creatures 4 s (bosses 2 s)"
+   }
+  },
+  {
+   "id": "bramm",
+   "house": "thornwood",
+   "power": {
+    "id": "wildbloom",
+    "text": "heal 5 lives, root all creatures 2 s"
+   }
+  },
+  {
+   "id": "oruun",
+   "house": "elsmere",
+   "power": {
+    "id": "starfall",
+    "text": "meteor deletes a boss shield, 600 damage"
+   }
+  }
+ ],
+ "lesserLights": {
+  "note": "Picked at light-pick waves. Each grants a colour, a passive and a second Light Power. Names except the first three are placeholders for the story thread.",
+  "offerRule": "each patron offers 7 or 8; at each pick show 2 of the patron's set you haven't taken, chosen by run seed (free reroll once)",
+  "list": [
+   {
+    "id": "kestra",
+    "name": "Kestra of the Wind",
+    "color": "blue",
+    "passive": "creatures +10% slowed",
+    "power": "gust: push a lane back 2 tiles",
+    "patrons": [
+     "ilyth",
+     "oruun",
+     "solenne"
+    ]
+   },
+   {
+    "id": "brannigan",
+    "name": "Old Brannigan of the Bells",
+    "color": "red",
+    "passive": "+1 gold per boss hit",
+    "power": "toll: stun 1 s map-wide",
+    "patrons": [
+     "vharak",
+     "solenne",
+     "ilyth"
+    ]
+   },
+   {
+    "id": "tilly",
+    "name": "Tilly Glowcap",
+    "color": "gold",
+    "passive": "+15% Glow",
+    "power": "spore bloom: clear fog in 3 tiles",
+    "patrons": [
+     "bramm",
+     "oruun",
+     "vharak"
+    ]
+   },
+   {
+    "id": "ll04",
+    "name": "TBD",
+    "color": "gold",
+    "passive": "towers +5% range",
+    "power": "sunlance line",
+    "patrons": [
+     "solenne",
+     "bramm",
+     "vharak"
+    ]
+   },
+   {
+    "id": "ll05",
+    "name": "TBD",
+    "color": "red",
+    "passive": "burns last +1 s",
+    "power": "fire ring around hero",
+    "patrons": [
+     "vharak",
+     "bramm",
+     "oruun"
+    ]
+   },
+   {
+    "id": "ll06",
+    "name": "TBD",
+    "color": "blue",
+    "passive": "slows +0.5 s",
+    "power": "ice wall: blocks 1 tile 5 s",
+    "patrons": [
+     "ilyth",
+     "solenne",
+     "bramm"
+    ]
+   },
+   {
+    "id": "ll07",
+    "name": "TBD",
+    "color": "gold",
+    "passive": "+10% hero damage",
+    "power": "hero dash",
+    "patrons": [
+     "solenne",
+     "ilyth",
+     "oruun"
+    ]
+   },
+   {
+    "id": "ll08",
+    "name": "TBD",
+    "color": "red",
+    "passive": "+20% vs armored",
+    "power": "smelt: strip armor in area",
+    "patrons": [
+     "vharak",
+     "ilyth",
+     "bramm"
+    ]
+   },
+   {
+    "id": "ll09",
+    "name": "TBD",
+    "color": "blue",
+    "passive": "Tint lasts 0 waves on blue",
+    "power": "clear sight: show next 3 waves",
+    "patrons": [
+     "ilyth",
+     "oruun",
+     "vharak"
+    ]
+   },
+   {
+    "id": "ll10",
+    "name": "TBD",
+    "color": "gold",
+    "passive": "+1 life per boss kill",
+    "power": "dawn mend: 3 lives",
+    "patrons": [
+     "bramm",
+     "solenne",
+     "oruun"
+    ]
+   },
+   {
+    "id": "ll11",
+    "name": "TBD",
+    "color": "red",
+    "passive": "+5% interest cap",
+    "power": "forge rush: tower ranks -30% cost for 1 wave",
+    "patrons": [
+     "vharak",
+     "oruun",
+     "bramm"
+    ]
+   },
+   {
+    "id": "ll12",
+    "name": "TBD",
+    "color": "blue",
+    "passive": "Waking threshold 20%",
+    "power": "mirror: copy last Light Power",
+    "patrons": [
+     "oruun",
+     "solenne",
+     "ilyth"
+    ]
+   }
+  ]
+ },
+ "oaths": "see unique-mechanics.md 3.5; one per House at launch, fixed power in ranked, never sold",
+ "lanternPower": {
+  "note": "Single number for matchmaking and display. LP = sum over loadout of towerLevel*100 + heroRank*150 + gearTiers*50 + lighthouse*200",
+  "formula": "sum(top6TowerLevels)*100 + heroRank*150 + sum(itemTiers)*50 + sum(itemTemper)*10 + lighthouseLevel*200"
+ }
+}

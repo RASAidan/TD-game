@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "fogRaid": {
+    "rating": "trophies (visible)",
+    "trophyDelta": { "formula": "round(30 * (stars/3 - expected))", "expected": "1 / (1 + 10^((defTrophies - attTrophies)/400))", "min": -20, "max": 40, "defenderLossFloor": -15 },
+    "search": [
+      { "afterSeconds": 0, "trophyWindow": 100, "lighthouseWindow": 0, "lpWindow_bp": 1000 },
+      { "afterSeconds": 5, "trophyWindow": 200, "lighthouseWindow": 1, "lpWindow_bp": 1500 },
+      { "afterSeconds": 10, "trophyWindow": 400, "lighthouseWindow": 1, "lpWindow_bp": 2500 }
+    ],
+    "exclude": ["same guild", "attacked by you in last 24 h", "defended 6 times in last 24 h", "inactive 14+ days"],
+    "bots": "Shroudwalker drill layouts fill the pool when fewer than 20 real candidates; marked as drills, give 75% rewards",
+    "leagues": [
+      { "id": "ember", "min": 0, "buildPoints": 400 },
+      { "id": "brass", "min": 400, "buildPoints": 600 },
+      { "id": "silver", "min": 800, "buildPoints": 800 },
+      { "id": "gold", "min": 1200, "buildPoints": 1000 },
+      { "id": "prism", "min": 1600, "buildPoints": 1200 },
+      { "id": "starlit", "min": 2000, "buildPoints": 1400 },
+      { "id": "morrow", "min": 2500, "buildPoints": 1600 }
+    ],
+    "seasonReset": "monthly: trophies above 1000 move halfway to 1000"
+  },
+  "fogSendingCasual": {
+    "rating": "hidden Elo per player, start 1000",
+    "teamValue": "average of the two players",
+    "powerBand": "team Lantern Power within 15%, widening 5% every 10 s up to 40%",
+    "eloWindow": [ { "afterSeconds": 0, "window": 100 }, { "afterSeconds": 15, "window": 250 }, { "afterSeconds": 30, "window": 500 } ],
+    "bots": "after 45 s, fill with a bot of matching power; bot games give 50% rewards and no rating change"
+  },
+  "ranked": {
+    "rating": "Glicko-2 per queue (duo2v2, solo2v2, duel1v1)",
+    "start": { "rating": 1500, "rd": 350, "volatility": 0.06 },
+    "placements": 5,
+    "teamRating": "mean of players + 0.15 * (max - min) so a strong player can't carry a much weaker friend into a low bracket",
+    "duoVsSolo": "duo teams only meet duo teams when queue has 20+ duos online; otherwise +50 rating handicap to duos",
+    "window": [ { "afterSeconds": 0, "ratingWindow": 50 }, { "afterSeconds": 10, "ratingWindow": 120 }, { "afterSeconds": 30, "ratingWindow": 250 }, { "afterSeconds": 60, "ratingWindow": 400 } ],
+    "noBots": true,
+    "region": "match within ping region first; cross-region after 60 s if ping < 150 ms",
+    "leaguePoints": "visible LP: +20 to +30 per win, -15 to -25 per loss, scaled by rating vs league position (hidden MMR drives it)",
+    "leagues": [
+      { "id": "ember", "divisions": 3 }, { "id": "brass", "divisions": 3 }, { "id": "silver", "divisions": 3 },
+      { "id": "gold", "divisions": 3 }, { "id": "prism", "divisions": 3 }, { "id": "starlit", "divisions": 3 },
+      { "id": "morrow", "divisions": 1 }, { "id": "lanternlords", "top": 100 }
+    ],
+    "seasonReset": "rating = 0.6 * rating + 0.4 * 1500; rd = max(rd, 150)",
+    "leaverPenalty": "loss + 10 min queue ban, escalating"
+  },
+  "coop": { "rule": "Lighthouse within 2 levels; friends and guild-mates any level" },
+  "guildSiege": { "rule": "no matchmaking; guild picks siege tier 1-10 each week" }
+}

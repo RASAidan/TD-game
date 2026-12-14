@@ -1,0 +1,32 @@
+{
+  "name": "lanternfall-prototype",
+  "version": "0.1.0",
+  "description": "Lanternfall: light-and-fog tower defense prototype (Phaser 4 + TypeScript)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "build:single": "tsc && vite build --mode single",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "playtest": "node --experimental-strip-types scripts/playtest.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.3",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}

@@ -1,0 +1,316 @@
+{
+ "version": 1,
+ "powerRules": {
+  "own": "your tower levels, hero rank and gear, renown",
+  "normalized": "every tower level 9, hero rank 9 with the Ranked armory (any items at tier 3 temper 5, no consumables), renown powers at level 10, all pool towers and heroes lent",
+  "note": "PvE and casual PvP use own power. Ranked and daily leaderboards use normalized power so money never decides them."
+ },
+ "pve": [
+  {
+   "id": "campaign",
+   "name": "Campaign nights",
+   "format": "standard",
+   "power": "own",
+   "unlock": {
+    "lighthouse": 1
+   },
+   "structure": "7 regions x 5 maps x 10 tiers. Map n+1 unlocks with 1 star on map n tier 1. Region boss (Dusk Lord) is map 5's final wave.",
+   "rewards": "economy.nightRewards",
+   "story": "Act comics trigger on first clears"
+  },
+  {
+   "id": "quickNight",
+   "name": "Daily Quick Night",
+   "format": "quick",
+   "power": "own",
+   "unlock": {
+    "lighthouse": 2
+   },
+   "rule": "One shared seed and moon modifier per day. 3 free attempts.",
+   "rewards": {
+    "coins": 200,
+    "seasonXp": 300,
+    "houseCupPoints": 15
+   },
+   "leaderboard": {
+    "power": "normalized",
+    "score": "lives left x 1000 + seconds under par"
+   }
+  },
+  {
+   "id": "longNight",
+   "name": "The Long Night (endless)",
+   "format": "endless",
+   "power": "own",
+   "unlock": {
+    "lighthouse": 3
+   },
+   "rule": "No wave cap. Rewards per 5 waves reached, weekly best.",
+   "rewards": {
+    "per5Waves": {
+     "coins": 60,
+     "wildEmbers": 1
+    }
+   },
+   "leaderboards": [
+    {
+     "id": "open",
+     "power": "own"
+    },
+    {
+     "id": "fair",
+     "power": "normalized",
+     "note": "the one that counts for the Hall of Lamps"
+    }
+   ]
+  },
+  {
+   "id": "pilgrimage",
+   "name": "Pilgrimage (roguelike run)",
+   "format": "quick",
+   "power": "own",
+   "unlock": {
+    "lighthouse": 4
+   },
+   "map": "branching path of 12 nodes in 3 acts, boss at nodes 4, 8, 12",
+   "nodeTypes": {
+    "night": {
+     "weight": 45,
+     "rule": "a quick night; keep run upgrades"
+    },
+    "eliteNight": {
+     "weight": 15,
+     "rule": "night with 2 modifiers; pick a Charm"
+    },
+    "shrine": {
+     "weight": 12,
+     "rule": "pick 1 of 2 Lesser Lights from your patron"
+    },
+    "caravan": {
+     "weight": 12,
+     "rule": "spend Pilgrim Gold on Charms, rank-ups, lives"
+    },
+    "rest": {
+     "weight": 10,
+     "rule": "restore 5 lives OR +1 hero rank for the run"
+    },
+    "mystery": {
+     "weight": 6,
+     "rule": "a fixed story event with two choices"
+    }
+   },
+   "lives": "shared across the whole run, start 20",
+   "carry": [
+    "run upgrades",
+    "Charms",
+    "tower ranks bought at caravans",
+    "hero run level"
+   ],
+   "charms": "about 40 relic effects, e.g. 'first tower each night is free', 'beams bend once'",
+   "rerolls": "1 free per node, 1 more by optional ad (adult). Never gems.",
+   "rewards": {
+    "perNodeCleared": {
+     "coins": 40
+    },
+    "perBoss": {
+     "wildEmbers": 5,
+     "bossRelics": 1
+    },
+    "fullClear": {
+     "gems": 20
+    }
+   },
+   "dailySeed": {
+    "power": "normalized",
+    "leaderboard": true
+   }
+  },
+  {
+   "id": "duskLordRematch",
+   "name": "Dusk Lord rematch",
+   "format": "quick",
+   "power": "own",
+   "unlock": {
+    "regionCleared": true
+   },
+   "rule": "Fight any cleared Dusk Lord at tiers 1-10. Weekly relic drops.",
+   "rewards": {
+    "weeklyFirstWin": {
+     "bossRelics": 2
+    }
+   }
+  },
+  {
+   "id": "coop",
+   "name": "Co-op nights (2-4)",
+   "format": "versus",
+   "power": "own",
+   "unlock": {
+    "lighthouse": 4
+   },
+   "rule": "One lane each merging at a shared gate. Shared lives and kill gold. One hero each, heroes may walk into a partner's lane.",
+   "rewards": "campaign rewards x 1.2"
+  },
+  {
+   "id": "guildSiege",
+   "name": "Guild Siege (weekly)",
+   "format": "siege",
+   "power": "own",
+   "unlock": {
+    "guild": true
+   },
+   "titan": "one of the 5 titans, rotating weekly",
+   "tickets": {
+    "perDay": 3,
+    "buyable": false
+   },
+   "titanHp": "siegeTier HP table x (active members)^0.9",
+   "siegeTiers": 10,
+   "damage": "each attempt is an 8-wave night against the titan's phases; damage dealt adds to the guild bar",
+   "rewards": {
+    "everyone": "rewards for each siege tier the guild clears, if you used at least 3 tickets that week",
+    "contribution": "personal track by tickets used (not damage), max 21",
+    "topThree": "cosmetic podium only"
+   },
+   "fairness": "Rewards follow participation, not damage, so payers help the guild without taking more of the loot."
+  },
+  {
+   "id": "events",
+   "name": "Events",
+   "power": "own",
+   "framework": "event = modifiers + eventTokens + reward track + token shop + optional server-wide goal",
+   "list": [
+    {
+     "id": "longestNight",
+     "when": "~21 Dec",
+     "rule": "server-wide kill counter in the Long Night; tiers unlock rewards for all"
+    },
+    {
+     "id": "moonlessWeek",
+     "rule": "hard modifiers on all campaign maps, double stars toward a badge"
+    },
+    {
+     "id": "lanternFestival",
+     "rule": "village decorating; event tokens from any night"
+    },
+    {
+     "id": "smudgeDay",
+     "rule": "Waking counts; rescue creature pets"
+    },
+    {
+     "id": "caravanDays",
+     "rule": "fixed bundles, no randomness"
+    }
+   ],
+   "tokensFromPlayOnly": true
+  }
+ ],
+ "pvp": [
+  {
+   "id": "fogRaid",
+   "name": "Fog Raids (async)",
+   "unlock": {
+    "lighthouse": 5
+   },
+   "power": "own",
+   "defender": {
+    "layout": "Defense ring grid; tile count by Lighthouse level (progression.json)",
+    "budget": "Raid build points by league (fixed per league so layouts are comparable)",
+    "towers": "from collection at their levels; max 1 Mythic",
+    "hero": "AI guard (heroes.json raidDefense)",
+    "lanterns": 3,
+    "patron": "Invocation auto-fires at a trigger tile the defender sets"
+   },
+   "attacker": {
+    "goal": "snuff the defender's 3 lanterns by leaking creatures. Stars = lanterns snuffed.",
+    "fogBudget": "send points per wave = waves.json budget for the league's tier",
+    "deck": "8 creature cards chosen before the raid; creature level = attacker's average tower level (one progression drives both sides)",
+    "lanes": "choose a spawn gate per send",
+    "time": "10 waves, ~4 min"
+   },
+   "rewards": {
+    "attackWin": {
+     "trophies": "elo-style, see matchmaking.json",
+     "coins": "league table",
+     "seasonXp": 200
+    },
+    "defenseHeld": {
+     "coins": "50% of the attacker's coin reward",
+     "note": "nothing is ever stolen from the defender"
+    }
+   },
+   "limits": {
+    "attackTickets": {
+     "regenSeconds": 10800,
+     "max": 5,
+     "vipExtra": 1
+    },
+    "maxTimesDefendedPer24h": 6
+   },
+   "verification": "client sends seed + input log; server re-runs the sim headless; reject on mismatch",
+   "replays": "defender can watch every raid; share layout codes"
+  },
+  {
+   "id": "fogSending",
+   "name": "Fog Sending (live 2v2)",
+   "unlock": {
+    "lighthouse": 5
+   },
+   "power": "own",
+   "format": "versus",
+   "rule": "Two teams of two. Each player defends a lane that merges into the team's village lantern (50 HP). Spend gold to send creatures into the enemy's lanes.",
+   "sends": {
+    "costs": {
+     "mistling": 10,
+     "skitter": 12,
+     "twinnie": 25,
+     "veiler": 25,
+     "murkwing": 30,
+     "shellback": 40,
+     "gloamhound": 150
+    },
+    "incomeGain_bp": 1200,
+    "note": "each send raises your per-wave income by 12% of its cost (Legion-style). Sends arrive with the next wave.",
+    "unlocksByWave": {
+     "gloamhound": 10
+    }
+   },
+   "leakDamage": "creature leak value to the team lantern",
+   "heroes": "one each; can't enter enemy lanes",
+   "overtime": "from wave 21 send costs halve and lantern takes double leak damage",
+   "disconnect": "bot takes over the lane after 15 s",
+   "rewards": {
+    "win": {
+     "coins": 150,
+     "seasonXp": 300
+    },
+    "loss": {
+     "coins": 60,
+     "seasonXp": 150
+    }
+   }
+  },
+  {
+   "id": "ranked",
+   "name": "Ranked Fog Sending",
+   "unlock": {
+    "lighthouse": 6
+   },
+   "power": "normalized",
+   "queues": [
+    "duo2v2",
+    "solo2v2",
+    "duel1v1"
+   ],
+   "rules": [
+    "All towers at level 9, hero rank 9 with Ranked kit, Oaths and Light Powers at fixed power",
+    "Ranked pool: every tower and hero earnable for 4+ weeks, lent to all players",
+    "Early-access towers and heroes are not in the pool until free",
+    "No boosts, no VIP effects, no paid anything"
+   ],
+   "draft": "each player bans 1 tower, then picks a 4-tower loadout + hero, both teams see picks",
+   "rewards": "season cosmetics by best league; small gem reward (max 250 per season)",
+   "rating": "matchmaking.json ranked"
+  }
+ ]
+}

@@ -1,0 +1,294 @@
+{
+ "$schema_note": "Lanternfall economy config v1 (Dec 2026). All numbers are starting values to tune. Curves use the curve format in systems-spec.md section 2.",
+ "version": 1,
+ "sim": {
+  "ticksPerSecond": 20,
+  "tileUnits": 1000,
+  "notes": "Sim uses integers. Positions in tile units (1 tile = 1000). Percentages stored as basis points where marked _bp (10000 = 100%)."
+ },
+ "currencies": [
+  {
+   "id": "gold",
+   "scope": "run",
+   "icon": "icon_gold",
+   "desc": "Build and upgrade towers, keepers, sends. Resets each night."
+  },
+  {
+   "id": "glow",
+   "scope": "run",
+   "icon": null,
+   "desc": "From burning fog. Converts to gold at wave end."
+  },
+  {
+   "id": "glory",
+   "scope": "run",
+   "icon": "icon_star",
+   "desc": "Perfect waves and boss kills. Pays for Mythic towers."
+  },
+  {
+   "id": "invocation",
+   "scope": "run",
+   "icon": null,
+   "desc": "Patron power charge from kills. Never sold."
+  },
+  {
+   "id": "heroXp",
+   "scope": "run",
+   "icon": null,
+   "desc": "Hero in-run level 1-10. Resets each night."
+  },
+  {
+   "id": "coins",
+   "scope": "meta",
+   "icon": "icon_coins",
+   "purchasable": true,
+   "youthPurchasable": false,
+   "desc": "Soft currency: tower levels, hero ranks, village, gear."
+  },
+  {
+   "id": "gems",
+   "scope": "meta",
+   "icon": "icon_gem",
+   "purchasable": true,
+   "youthPurchasable": false,
+   "desc": "Premium. Timer skips, early access, boosts. Always shown with real-money value."
+  },
+  {
+   "id": "towerShards",
+   "scope": "meta",
+   "perItem": "tower",
+   "icon": "icon_shard",
+   "purchasable": true,
+   "youthPurchasable": false,
+   "desc": "Per-tower Ember Shards. Earned by using that tower."
+  },
+  {
+   "id": "wildEmbers",
+   "scope": "meta",
+   "icon": "icon_shard",
+   "purchasable": false,
+   "desc": "Generic shards, assign to any tower or hero. From pass, guild, events."
+  },
+  {
+   "id": "heroSigils",
+   "scope": "meta",
+   "perItem": "hero",
+   "icon": null,
+   "purchasable": true,
+   "youthPurchasable": false,
+   "desc": "Per-hero. Rank ups and unlocking heroes."
+  },
+  {
+   "id": "bossRelics",
+   "scope": "meta",
+   "icon": null,
+   "purchasable": false,
+   "desc": "From Hollowbeasts and Dusk Lords. Crafts hero gear."
+  },
+  {
+   "id": "stars",
+   "scope": "meta",
+   "icon": "icon_star",
+   "purchasable": false,
+   "desc": "Campaign stars. Skill gate for Lighthouse levels. Never sold."
+  },
+  {
+   "id": "renown",
+   "scope": "meta",
+   "perItem": "house",
+   "purchasable": false,
+   "desc": "House XP. Unlocks Oaths, Lesser Lights, Mythic towers, patron power. Never sold."
+  },
+  {
+   "id": "guildMarks",
+   "scope": "meta",
+   "purchasable": false,
+   "desc": "From sieges and donations. Spent in the guild shop."
+  },
+  {
+   "id": "eventTokens",
+   "scope": "event",
+   "purchasable": false,
+   "desc": "Per event. Spent on that event's track and shop."
+  },
+  {
+   "id": "seasonXp",
+   "scope": "season",
+   "purchasable": false,
+   "desc": "Battle pass progress."
+  },
+  {
+   "id": "houseCupPoints",
+   "scope": "season",
+   "purchasable": false,
+   "desc": "Score for your House. Not spendable."
+  },
+  {
+   "id": "trophies",
+   "scope": "season",
+   "purchasable": false,
+   "desc": "Fog Raid ladder."
+  },
+  {
+   "id": "rankedRating",
+   "scope": "season",
+   "purchasable": false,
+   "desc": "Hidden Glicko-2 rating plus visible League Points."
+  }
+ ],
+ "run": {
+  "startGold": {
+   "standard": 150,
+   "quick": 200,
+   "versus": 120,
+   "raidDefense": 0
+  },
+  "lives": {
+   "standard": 20,
+   "quick": 15,
+   "endless": 20,
+   "bossLeakCost": 5
+  },
+  "killGoldPerThreat": 2,
+  "waveBonus": {
+   "type": "linear",
+   "a": 30,
+   "b": 4,
+   "x0": 1,
+   "round": 1,
+   "note": "Flat end-of-wave gold, before the Glow share is removed"
+  },
+  "glow": {
+   "shareOfWaveBonus_bp": 3000,
+   "glowPerGold": 10,
+   "burnIntervalTicks": 40,
+   "note": "Wave bonus paid = 70% of waveBonus; Glow is tuned so an average layout earns back the other 30%."
+  },
+  "lanternOil": {
+   "interestRate_bp": 500,
+   "cap": 50,
+   "when": "waveEnd"
+  },
+  "keepers": {
+   "cost": 50,
+   "costStep": 10,
+   "goldPerWave": 8,
+   "max": 8,
+   "note": "Each keeper costs 10 more than the last"
+  },
+  "sellRefund_bp": {
+   "buildPhase": 10000,
+   "duringWave": 7000
+  },
+  "callWaveEarly": {
+   "goldPerSecondSkipped": 1,
+   "max": 15
+  },
+  "barricade": {
+   "cost": 10,
+   "maxPerNight": 4
+  },
+  "glory": {
+   "perfectWave": 1,
+   "hollowbeastKill": 3,
+   "duskLordKill": 5,
+   "mythicCost": [
+    8,
+    12
+   ],
+   "maxMythicPerNight": {
+    "default": 1,
+    "lighthouse7Plus": 2
+   }
+  },
+  "invocation": {
+   "chargeThreat": 60,
+   "perNight": {
+    "default": 1,
+    "lighthouse9Plus": 2
+   },
+   "neverSold": true
+  }
+ },
+ "nightRewards": {
+  "coins": {
+   "formula": "round5((30 + 10*tier) * (1 + 0.2*(region-1)) * starFactor)",
+   "starFactor": [
+    0.0,
+    0.6,
+    0.8,
+    1.0
+   ],
+   "lossFactor": 0.25,
+   "lossNote": "A loss pays 25% of 1-star coins for waves survived, scaled by waves/total"
+  },
+  "towerShards": {
+   "formula": "4 + 2*tier",
+   "split": "byDamageShare",
+   "note": "Shards go to loadout towers by share of damage dealt; deterministic, rounded with largest-remainder."
+  },
+  "heroSigils": {
+   "formula": "1 + floor(tier/3)",
+   "to": "heroUsed"
+  },
+  "firstClear": {
+   "gems": 5,
+   "wildEmbers": 5,
+   "threeStarGems": 5
+  },
+  "bossRelics": {
+   "hollowbeastFirstClear": 1,
+   "duskLordFirstClear": 5,
+   "duskLordWeekly": 2
+  },
+  "renown": {
+   "perNightWin": 20,
+   "perStar": 5,
+   "ownHouseMult_bp": 15000
+  },
+  "adDoubleCoins": {
+   "adultOnly": true,
+   "perDay": 5
+  }
+ },
+ "dailyFree": {
+  "dailyQuests": {
+   "count": 3,
+   "coins": 150,
+   "gems": 5,
+   "seasonXp": 300
+  },
+  "houseQuest": {
+   "count": 1,
+   "renown": 40,
+   "houseCupPoints": 10,
+   "heroSigils": 3
+  },
+  "loginGems": 0,
+  "achievementsGemsLifetime": 1500,
+  "note": "No login streak penalties. Missing a day loses nothing already earned."
+ },
+ "gemSkip": {
+  "formula": "ceil(20 * hours^0.75)",
+  "minGems": 1,
+  "freeUnderSeconds": 60,
+  "examples": {
+   "5m": 4,
+   "1h": 20,
+   "4h": 57,
+   "8h": 96,
+   "24h": 217
+  },
+  "showRealMoney": true
+ },
+ "gemValue": {
+  "usdPerGem": 0.01,
+  "note": "Display rule: '120 gems (about $1.20)'. Computed from the best-value pack."
+ },
+ "spendGuards": {
+  "monthlyCheckInUsd": 100,
+  "selfLimits": true,
+  "confirmEveryBuy": true,
+  "refundWindowHours": 48
+ }
+}

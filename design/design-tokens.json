@@ -1,0 +1,202 @@
+{
+  "_about": "Lanternfall design tokens v1. Hex colors, sizes in px at 1280x720 base. See art-direction.md.",
+  "color": {
+    "fog": {
+      "deep": "#0E1630",
+      "mid": "#1F2D57",
+      "light": "#3B4F8A",
+      "mist": "#6E86C4",
+      "glow": "#BFD4FF"
+    },
+    "lamp": {
+      "core": "#FFF4C7",
+      "glow": "#FFD35C",
+      "amber": "#FFA62B",
+      "ember": "#E86A1F"
+    },
+    "ground": {
+      "grassLit": "#7CC44E",
+      "grassMid": "#4E9A3A",
+      "pathLit": "#E2B77A",
+      "pathEdge": "#B98852",
+      "stone": "#C9C1B4",
+      "wood": "#8A5A34",
+      "roof": "#C2452D",
+      "plaster": "#F4E6C8"
+    },
+    "ui": {
+      "ink": "#1A1226",
+      "textDark": "#2A1E2E",
+      "textLight": "#FFF8E6",
+      "parchment": "#FFF3DC",
+      "wood": "#6B3F22",
+      "night": "#22284A",
+      "go": "#5BC83A",
+      "goShade": "#2E7D1E",
+      "info": "#3FA9F5",
+      "infoShade": "#1B6BB0",
+      "warn": "#FF5A4E",
+      "warnShade": "#A82820",
+      "danger": "#FF4D4D"
+    },
+    "currency": {
+      "gold": "#FFD35C",
+      "coins": "#F2B630",
+      "gems": "#3FE0C5",
+      "emberShards": "#FF7AA8",
+      "lanternOil": "#E8A33A",
+      "glory": "#F6E7FF"
+    },
+    "combo": {
+      "amber": "#FF9F1C",
+      "violet": "#B84DFF",
+      "verdant": "#7BE05A",
+      "white": "#FFFFFF"
+    },
+    "house": {
+      "aldervane": {
+        "base": "#F2B630",
+        "light": "#FFE27A",
+        "dark": "#A8701A",
+        "accent": "#FFF8E6"
+      },
+      "brannock": {
+        "base": "#E0432F",
+        "light": "#FF8A5C",
+        "dark": "#8E1F1C",
+        "accent": "#2B2026"
+      },
+      "vantry": {
+        "base": "#2F8FE0",
+        "light": "#8FD3FF",
+        "dark": "#1A4E8E",
+        "accent": "#D8E3EE"
+      },
+      "thornwood": {
+        "base": "#3DBE6A",
+        "light": "#9BF08A",
+        "dark": "#1E6B44",
+        "accent": "#6B4A2B"
+      },
+      "elsmere": {
+        "base": "#8A4FE0",
+        "light": "#C9A2FF",
+        "dark": "#4A2690",
+        "accent": "#F1E9FF"
+      }
+    },
+    "myth": {
+      "marble": "#E9E2D0",
+      "marbleShade": "#B9AE96",
+      "bronze": "#B07A3A",
+      "verdigris": "#5FA79A",
+      "halo": "#FFF7E0"
+    }
+  },
+  "towerHouse": {
+    "beacon": "aldervane",
+    "sunburst": "aldervane",
+    "flare": "brannock",
+    "prism": "vantry",
+    "bellows": "thornwood",
+    "sparkcoil": "elsmere"
+  },
+  "size": {
+    "base": {
+      "w": 1280,
+      "h": 720
+    },
+    "tile": 64,
+    "grid": {
+      "cols": 18,
+      "rows": 9,
+      "offsetX": 64,
+      "offsetY": 64
+    },
+    "hudTop": 64,
+    "hudBottom": 80,
+    "tower": {
+      "w": 64,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "creature": {
+      "small": 48,
+      "large": 64,
+      "boss": 128,
+      "duskLord": 256,
+      "mythElite": 96,
+      "herald": 96
+    },
+    "healthBar": {
+      "w": 32,
+      "h": 5
+    },
+    "touchMin": 56,
+    "outline": 3,
+    "beam": {
+      "core": 6,
+      "glow": 20,
+      "glowAlpha": 0.4
+    },
+    "fog": {
+      "alpha": 0.85,
+      "featherTiles": 1
+    },
+    "patron": {
+      "w": 320,
+      "h": 400
+    },
+    "wonder": {
+      "w": 256,
+      "h": 384,
+      "tiles": 4
+    },
+    "medallion": 96,
+    "mythicTower": {
+      "w": 128,
+      "h": 192,
+      "tiles": 2
+    }
+  },
+  "font": {
+    "display": "Lilita One",
+    "body": "Nunito",
+    "minPx": 14,
+    "damagePx": 18
+  },
+  "motion": {
+    "placeMs": 250,
+    "placeOvershoot": 1.15,
+    "hitFlashMs": 80,
+    "walkFps": 10,
+    "walkFrames": 6,
+    "damageRiseMs": 600,
+    "damageRisePx": 24,
+    "leakFlashMs": 150,
+    "comboSlowmoMs": 200,
+    "buttonPressPx": 4,
+    "invocationMs": 1600,
+    "invocationDim": 0.35,
+    "godrayCount": 6,
+    "godrayAlpha": 0.3
+  },
+  "mixedLightHouses": {
+    "thornwood": {
+      "core": "#8FD3FF",
+      "glow": "#FFE27A"
+    },
+    "elsmere": {
+      "core": "#FF8A5C",
+      "glow": "#8FD3FF"
+    }
+  },
+  "oldLights": {
+    "aldervane": "Solenne",
+    "brannock": "Vharak",
+    "vantry": "Ilyth",
+    "thornwood": "Bramm",
+    "elsmere": "Oruun"
+  }
+}

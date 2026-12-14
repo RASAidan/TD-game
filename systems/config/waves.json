@@ -1,0 +1,331 @@
+{
+ "version": 2,
+ "note": "Waves are built from a threat budget so maps only author a theme list. Hand-authored waves can override any wave by number.",
+ "formats": {
+  "standard": {
+   "waves": 15,
+   "bossWaves": [
+    5,
+    10
+   ],
+   "finalBoss": 15,
+   "lightPicks": [
+    3,
+    6,
+    9,
+    12
+   ],
+   "firstBuildTicks": 600,
+   "buildTicks": 300
+  },
+  "quick": {
+   "waves": 8,
+   "bossWaves": [
+    4
+   ],
+   "finalBoss": 8,
+   "lightPicks": [
+    2,
+    4,
+    6
+   ],
+   "firstBuildTicks": 400,
+   "buildTicks": 240
+  },
+  "versus": {
+   "waves": 20,
+   "bossWaves": [
+    5,
+    10,
+    15
+   ],
+   "finalBoss": 20,
+   "lightPicks": [
+    3,
+    6,
+    9,
+    12
+   ],
+   "firstBuildTicks": 600,
+   "buildTicks": 300,
+   "overtimeFrom": 21
+  },
+  "siege": {
+   "waves": 8,
+   "bossWaves": [],
+   "titanFromWave": 1,
+   "lightPicks": [
+    2,
+    4,
+    6
+   ],
+   "buildTicks": 240
+  },
+  "raid": {
+   "waves": 10,
+   "bossWaves": [],
+   "lightPicks": [],
+   "buildTicks": 200,
+   "note": "Attacker chooses the creatures; budget below is the attacker's send budget"
+  },
+  "endless": {
+   "waves": null,
+   "bossEvery": 5,
+   "lightPicksEvery": 3,
+   "hpGrowthAfter15_bp": {
+    "type": "exp",
+    "a": 10000,
+    "b": 1.15,
+    "x0": 16
+   }
+  }
+ },
+ "budget": {
+  "threatPerWave": {
+   "type": "pow",
+   "a": 2.2,
+   "b": 1.2,
+   "plus": 8,
+   "round": 1,
+   "note": "budget(w) = 8 + 2.2 * w^1.2 -> w1 10, w5 21, w10 43, w15 65"
+  },
+  "tierMult_bp": 10000,
+  "note": "Tier scales HP (creatures.json), not count, so phones aren't flooded."
+ },
+ "composition": {
+  "wheel": [
+   "mistling",
+   "skitter",
+   "shellback",
+   "murkwing",
+   "twinnie",
+   "veiler",
+   "mothswarm",
+   "gnawler",
+   "slipshade",
+   "spitter",
+   "hushmender",
+   "bulwark"
+  ],
+  "rule": "Theme creature takes 50-70% of budget (rolled), the rest is a rolled mix of unlocked types. Whole wave shown one wave ahead.",
+  "introOrder": {
+   "mistling": 1,
+   "skitter": 2,
+   "shellback": 3,
+   "murkwing": 4,
+   "twinnie": 6,
+   "veiler": 7,
+   "mothswarm": 5,
+   "gnawler": 5,
+   "spitter": 8,
+   "slipshade": 9,
+   "bulwark": 9,
+   "hushmender": 10
+  },
+  "elitesFromWave": 11,
+  "spawnSpacingTicks": {
+   "default": 12,
+   "runner": 8,
+   "armored": 20
+  },
+  "seeded": "composition RNG uses the night seed, so a seed always gives the same waves"
+ },
+ "difficultyBands": [
+  {
+   "waves": [
+    1,
+    4
+   ],
+   "name": "teach",
+   "rule": "one new thing per wave"
+  },
+  {
+   "waves": [
+    5,
+    10
+   ],
+   "name": "pressure",
+   "rule": "mixed types, first boss"
+  },
+  {
+   "waves": [
+    11,
+    15
+   ],
+   "name": "test",
+   "rule": "all types, elites, fog tide +1 extra on waves 13-15"
+  }
+ ],
+ "tiers": {
+  "count": 10,
+  "unlockNext": "2 stars on the previous tier",
+  "recommendedTowerLevel": [
+   1,
+   2,
+   3,
+   5,
+   6,
+   8,
+   9,
+   11,
+   12,
+   14
+  ],
+  "stars": {
+   "1": "survive to dawn",
+   "2": "lose 5 or fewer lives",
+   "3": "lose no lives"
+  }
+ },
+ "modifiers": {
+  "note": "Used by daily Quick Night (moon colour), events, Moonless Week and roguelike elites.",
+  "list": [
+   {
+    "id": "redMoon",
+    "rule": "all beams tinted red: red +20%, others -10%"
+   },
+   {
+    "id": "thickHush",
+    "rule": "start density 3, tide +2 per wave"
+   },
+   {
+    "id": "swift",
+    "rule": "creature speed +20%"
+   },
+   {
+    "id": "noInterest",
+    "rule": "Lantern Oil off, keepers +50%"
+   },
+   {
+    "id": "moonless",
+    "rule": "light radius -1 tile, Glow x2"
+   },
+   {
+    "id": "heroic",
+    "rule": "hero damage +50%, tower damage -20%"
+   },
+   {
+    "id": "heroless",
+    "rule": "no hero; start gold +100"
+   }
+  ]
+ },
+ "swarmRng": {
+  "principle": "Input randomness, not output randomness. Waves are rolled and SHOWN before you build for them, so the skill is reacting to the roll. Tower hits, crits and misses stay deterministic (no output luck deciding fights).",
+  "sources": [
+   "https://www.gamedeveloper.com/game-platforms/the-2-types-of-randomness-and-how-to-apply-them-to-your-board-game",
+   "https://www.skeletoncodemachine.com/p/input-output-randomness-part-1",
+   "Costikyan, Uncertainty in Games (MIT Press, 2013)",
+   "https://arxiv.org/abs/2503.02686"
+  ],
+  "streams": {
+   "note": "Separate seeded PRNG streams so player choices never change future waves: shared seeds stay fair across players and replays stay exact.",
+   "waves": "nightSeed ^ 0xA1",
+   "picks": "nightSeed ^ 0xB2",
+   "cosmetic": "unseeded, render only"
+  },
+  "rolls": [
+   {
+    "id": "theme",
+    "rule": "shuffle bag of unlocked types: every type themes once before any repeats; no type themes twice in a row"
+   },
+   {
+    "id": "themeShare",
+    "range_bp": [
+     5000,
+     7000
+    ]
+   },
+   {
+    "id": "mix",
+    "rule": "remaining budget split over 1-3 other unlocked types, weighted by tier"
+   },
+   {
+    "id": "shape",
+    "options": {
+     "stream": 40,
+     "clumps": 35,
+     "rush": 15,
+     "pincer": 10
+    },
+    "rule": "clumps = 3-5 groups; rush = all within 3 s; pincer = split across gates (multi-gate maps only)"
+   },
+   {
+    "id": "gateSplit",
+    "rule": "on multi-gate maps, each group rolls a gate; at least 30% of budget per open gate"
+   },
+   {
+    "id": "affixes",
+    "fromWave": 6,
+    "count": {
+     "wave6to10": [
+      0,
+      1
+     ],
+     "wave11plus": [
+      1,
+      2
+     ]
+    },
+    "pool": [
+     {
+      "id": "swift",
+      "effect": "+30% speed",
+      "threatMult_bp": 13000
+     },
+     {
+      "id": "armored",
+      "effect": "+4 armor",
+      "threatMult_bp": 13000
+     },
+     {
+      "id": "shrouded",
+      "effect": "hidden until lit",
+      "threatMult_bp": 12000
+     },
+     {
+      "id": "splitting",
+      "effect": "splits in two on death",
+      "threatMult_bp": 14000
+     },
+     {
+      "id": "gnawing",
+      "effect": "wallBreaker trait",
+      "threatMult_bp": 12000
+     },
+     {
+      "id": "mending",
+      "effect": "heals nearby 1%/s",
+      "threatMult_bp": 12000
+     },
+     {
+      "id": "hunting",
+      "effect": "targets the hero: +50% damage to it",
+      "threatMult_bp": 12000
+     },
+     {
+      "id": "lightproof",
+      "effect": "fear 0, ignores herding",
+      "threatMult_bp": 11000
+     }
+    ],
+    "rule": "affixes apply to the elite or a 25% slice of the wave and cost budget, so difficulty stays the same"
+   },
+   {
+    "id": "surge",
+    "chance_bp": 1500,
+    "fromWave": 4,
+    "rule": "a telegraphed bonus swarm (e.g. a Mothswarm cloud) worth +25% budget that also pays +50% gold. Never on boss waves; never two waves in a row."
+   }
+  ],
+  "fairnessBounds": {
+   "budgetFixed": "the threat budget never rolls; only what it buys does",
+   "difficultyCheck": "Score each rolled wave with fixed weights (threat x affix multiplier x shape weight: rush 1.15, pincer 1.1, others 1.0). It never looks at the player's towers. Reroll if outside +/-10% of the target score (max 5 tries, then take the closest). Uses the waves stream, so it stays deterministic.",
+   "noHardCounters": "never roll 3+ types that all bypass the hero (flyers + slipshade + spitter) in one wave before wave 11",
+   "preview": "next wave's theme, share, shape, gates and affixes shown during the current build phase; the wave after that shows theme only",
+   "pity": "if you leaked 5+ lives last wave, the next roll can't add an affix or surge (anti-snowball)",
+   "sharedSeeds": "Daily Quick Night, Pilgrimage daily, ranked and 2v2: every player/team gets the same wave rolls. In versus, the base waves mirror; only sends differ."
+  },
+  "skillLevers": "Good players win by reading the preview: moving the hero to block, adding anti-air before a flyer surge, burning fog before a shrouded wave, building walls into a Gatehold before a rush."
+ }
+}
