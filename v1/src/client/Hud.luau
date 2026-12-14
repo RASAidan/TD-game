@@ -35,12 +35,12 @@ function Hud.new(cb)
 	local self = { gui = g, last = nil, selected = nil, buttons = {} }
 
 	local top = Instance.new("Frame")
-	top.Size, top.Position, top.AnchorPoint, top.BackgroundTransparency = UDim2.fromOffset(560, 44), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), 1
+	top.Size, top.Position, top.AnchorPoint, top.BackgroundTransparency = UDim2.fromOffset(700, 44), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), 1
 	top.Parent = g
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection, layout.Padding = Enum.FillDirection.Horizontal, UDim.new(0, 6)
 	layout.Parent = top
-	self.cores = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
+	self.cores = label(top, "", UDim2.fromOffset(270, 44), UDim2.new())
 	self.cash = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
 	self.wave = label(top, "", UDim2.fromOffset(150, 44), UDim2.new())
 	self.timer = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
@@ -86,9 +86,26 @@ function Hud.new(cb)
 		logo.Parent = g
 		self.logo = logo
 	end
+	-- Draft panel (§10): three options, live vote counts, 15 s timer
+	local dp = Instance.new("Frame")
+	dp.Size, dp.Position, dp.AnchorPoint, dp.BackgroundColor3 = UDim2.fromOffset(560, 230), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	dp.Visible = false
+	dp.Parent = g
+	corner(dp)
+	self.draft = dp
+	self.draftTitle = label(dp, "", UDim2.new(1, -12, 0, 36), UDim2.fromOffset(6, 6))
+	self.draftBtns = {}
+	for i = 1, 3 do
+		local b = button(dp, "", UDim2.fromOffset(176, 170), UDim2.fromOffset(6 + (i - 1) * 184, 50), function() cb.onVote(i) end)
+		b.TextSize, b.TextScaled, b.TextWrapped = 15, false, true
+		self.draftBtns[i] = b
+	end
+	self.myVote = nil
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
+
+function Hud:setVote(i) self.myVote = i end
 
 function Hud:toast(text: string)
 	self.toastL.Text, self.toastL.Visible = text, true
@@ -125,7 +142,7 @@ end
 function Hud:setState(st)
 	self.last = st
 	if self.logo then self.logo.Visible = st.phase == "Lobby" end
-	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.carriers > 0 then `  STOLEN {st.carriers} ({math.ceil(st.carrierLeft)}s)` else "")
 	self.cash.Text = `Cash {st.cash}`
 	self.wave.Text = if st.wave > 0 then `Wave {st.wave}/{st.waves}` else "Lobby"
 	local isHost = st.hostId == Players.LocalPlayer.UserId
@@ -137,6 +154,21 @@ function Hud:setState(st)
 	self.speed.Visible = isHost and p == "WaveActive"
 	self.speed.Text = `Speed {st.speed}x`
 	self:refreshPanel()
+	local d = st.draft
+	self.draft.Visible = p == "Draft" and d ~= nil
+	if d then
+		self.draftTitle.Text = `Team draft - vote ({math.ceil(d.timeLeft)}s)`
+		for i, b in self.draftBtns do
+			local o = d.options[i]
+			b.Visible = o ~= nil
+			if o then
+				b.Text = `{o.name}\n[{o.cat}]\n\n{o.text}\n\nVotes: {o.votes}`
+				b.BackgroundColor3 = if self.myVote == i then Color3.fromRGB(70, 110, 60) else BG
+			end
+		end
+	else
+		self.myVote = nil
+	end
 	if p == "Victory" or p == "Defeat" then
 		self.toastL.Text = if p == "Victory" then "VICTORY" else `DEFEAT: {st.reason}`
 		self.toastL.Visible = true

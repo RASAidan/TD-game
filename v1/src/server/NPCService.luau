@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
+local Mods = require(script.Parent.Modifiers)
 
 local R = Config.NPC.rally
 local NPC = { list = {}, registry = {}, active = false } -- registry: tower id -> {npc=uid, start, expiry}
@@ -54,7 +55,7 @@ function NPC.tick(dt: number)
 			if best then -- else: wait, retry next tick, interval not consumed
 				best.rallyUntil = now + R.seconds
 				NPC.registry[best.id] = { npc = uid, start = now, expiry = best.rallyUntil }
-				n.nextAt = now + R.interval
+				n.nextAt = now + R.interval * Mods.get().rallyInterval
 				Telemetry.contrib(uid, "rallyBuffs", 1)
 				remotes.Fx:FireAllClients("shot", n.part.Position, best.model.Head.Position, Color3.fromRGB(255, 90, 90), 3)
 			end

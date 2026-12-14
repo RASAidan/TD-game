@@ -8,15 +8,16 @@ local Route = require(RS.V1.Route)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Telemetry = require(script.Parent.Telemetry)
+local Mods = require(script.Parent.Modifiers)
 
 local H, MT = Config.HERO, Config.MOUNT.horse
-local Hero = { heroes = {}, wallCdEnd = 0 }
+local Hero = { heroes = {}, wallCdEnd = 0, defeats = 0 }
 local remotes
 
 local function serverNow() return workspace:GetServerTimeNow() end
 
 local function newHero(p)
-	return { player = p, mode = "Mobile", hp = H.maxHpMobile, maxHp = H.maxHpMobile, defeatedUntil = 0,
+	return { player = p, mode = "Mobile", hp = H.maxHpMobile * Mods.get().heroHp, maxHp = H.maxHpMobile * Mods.get().heroHp, defeatedUntil = 0,
 		mounted = false, mountHp = MT.hp, mountReadyAt = 0, barrier = nil, horse = nil, switchTo = nil, switchAt = 0,
 		cd = { attack = 0, bash = 0, cry = 0, mode = 0, charge = 0 }, lastPos = nil, lastT = 0, suspectUntil = 0 }
 end
@@ -42,7 +43,7 @@ end
 
 local function leaveWall(h)
 	if h.barrier then h.barrier:Destroy(); h.barrier = nil end
-	h.maxHp = H.maxHpMobile
+	h.maxHp = H.maxHpMobile * Mods.get().heroHp
 	h.hp = math.min(h.hp, h.maxHp)
 	setMove(h.player, baseWalk(h), 7.2)
 end
@@ -60,6 +61,7 @@ local function defeat(h)
 	h.mode, h.switchTo = "Mobile", nil
 	setMove(h.player, 0, 0)
 	h.player:SetAttribute("Defeated", true)
+	Hero.defeats += 1
 	Telemetry.event("heroDefeated", { uid = h.player.UserId })
 	Telemetry.contrib(h.player.UserId, "defeats", 1)
 end
@@ -124,7 +126,7 @@ local actions = {}
 function actions.attack(h, r, now)
 	if now < h.cd.attack or h.mode ~= "Mobile" then return end
 	local t = nearestInFront(r, H.attack.range, H.attack.cone)
-	h.cd.attack = now + H.attack.cd
+	h.cd.attack = now + H.attack.cd * Mods.get().heroCd
 	if t then
 		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero")
 		remotes.Fx:FireAllClients("shot", r.Position + Vector3.new(0, 1, 0), t.pos + Vector3.new(0, 2, 0), Color3.new(1, 1, 1), 0)
@@ -133,7 +135,7 @@ end
 
 function actions.bash(h, r, now)
 	if now < h.cd.bash or h.mode == "Switching" then return end
-	h.cd.bash = now + H.bash.cd
+	h.cd.bash = now + H.bash.cd * Mods.get().heroCd
 	local look = flat(r.CFrame.LookVector).Unit
 	local n = 0
 	for _, e in EnemyService.active do
@@ -151,10 +153,10 @@ end
 
 function actions.cry(h, r, now)
 	if now < h.cd.cry or h.mode == "Switching" then return end
-	h.cd.cry = now + H.cry.cd
+	h.cd.cry = now + H.cry.cd * Mods.get().heroCd
 	local n = 0
 	for _, t in TowerService.towers do
-		if (flat(t.pos) - flat(r.Position)).Magnitude <= H.cry.radius then t.cryUntil = now + H.cry.seconds; n += 1 end
+		if (flat(t.pos) - flat(r.Position)).Magnitude <= H.cry.radius * Mods.get().cryRadius then t.cryUntil = now + H.cry.seconds; n += 1 end
 	end
 	Telemetry.contrib(h.player.UserId, "warCryTowers", n)
 	remotes.Fx:FireAllClients("shot", r.Position, r.Position + Vector3.new(0, 4, 0), Color3.fromRGB(255, 120, 80), H.cry.radius * 0.4)
@@ -215,7 +217,7 @@ end
 function actions.charge(h, r, now)
 	local C = MT.charge
 	if not h.mounted or now < h.cd.charge then return end
-	h.cd.charge = now + C.cd
+	h.cd.charge = now + C.cd * Mods.get().chargeCd
 	local look = flat(r.CFrame.LookVector).Unit
 	local right = look:Cross(Vector3.yAxis)
 	local hits = 0
@@ -224,7 +226,7 @@ function actions.charge(h, r, now)
 			local rel = flat(e.pos) - flat(r.Position)
 			local along, lateral = rel:Dot(look), math.abs(rel:Dot(right))
 			if along >= -1 and along <= C.length and lateral <= C.halfWidth then
-				EnemyService.damage(e, C.damage, h.player.UserId, "mount")
+				EnemyService.damage(e, C.damage * Mods.get().chargeDmg, h.player.UserId, "mount")
 				EnemyService.applySlow(e, C.slowPct, C.slowSeconds)
 				hits += 1
 			end
@@ -259,7 +261,7 @@ function Hero.tick(dt: number)
 			local ratio = h.hp / h.maxHp
 			h.mode = h.switchTo
 			if h.mode == "Wall" and r then
-				h.maxHp, h.hp = H.maxHpWall, H.maxHpWall * ratio
+				h.maxHp, h.hp = H.maxHpWall * Mods.get().heroHp, H.maxHpWall * Mods.get().heroHp * ratio
 				Hero.wallCdEnd = serverNow() + H.mode.wallTeamCd -- shared team cooldown
 				local b = Instance.new("Part")
 				b.Name, b.Size, b.Color, b.Anchored, b.Material = "HeroWall", Vector3.new(7, 6, 1.5), Color3.fromRGB(150, 150, 170), true, Enum.Material.Metal
@@ -297,6 +299,15 @@ function Hero.tick(dt: number)
 		p:SetAttribute("CdMode", math.max(h.cd.mode + off, Hero.wallCdEnd * (if h.mode == "Mobile" then 1 else 0)))
 		p:SetAttribute("CdCharge", h.cd.charge + off)
 		p:SetAttribute("CdMount", h.mountReadyAt + off)
+	end
+end
+
+--- After a draft changes max HP: rescale each hero keeping its health ratio.
+function Hero.refreshHp()
+	for _, h in Hero.heroes do
+		local ratio = h.hp / h.maxHp
+		h.maxHp = (if h.mode == "Wall" then H.maxHpWall else H.maxHpMobile) * Mods.get().heroHp
+		h.hp = h.maxHp * ratio
 	end
 end
 

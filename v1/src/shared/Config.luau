@@ -96,6 +96,31 @@ C.MOUNT = {
 }
 C.NPC = { rally = { interval = 18, seconds = 5, attackSpeed = 0.08, radius = 24 } }
 
+-- Core Recovery (§11). Locked: 2 carriers, 45 s. Provisional: immunity, cash, boss leak cost.
+C.CORE = { maxCarriers = 2, carrierSeconds = 45, stealImmuneSeconds = 10, recoverCash = 40, bossLeakCores = 3 }
+
+-- Wave Director (§9.5): bounded +/-5%, evaluated between waves, never reads spending. enabled=false => fixed templates.
+C.DIRECTOR = { enabled = true, maxAdj = 0.05, slowClearSeconds = 110, fastClearSeconds = 70 }
+
+-- Draft (§10): 12-option pool. Modifier keys are consumed by Modifiers.luau users.
+C.DRAFT = {
+	seconds = 15, choices = 3,
+	pool = {
+		{ id = "archer_focus", cat = "Offence", name = "Marksman's Oath", text = "Archers deal +25% to high-HP targets but fire 15% slower.", mods = { priority = 1.25, cd = { Archer = 1.15 } } },
+		{ id = "siege_breaker", cat = "Offence", name = "Wall Breakers", text = "Siege deals +40% to bosses but blast radius -15%.", mods = { bossSiege = 1.4, splash = 0.85 } },
+		{ id = "frost_vuln", cat = "Offence", name = "Brittle Cold", text = "Frost towers also mark enemies: +10% damage taken for 3s.", mods = { frostMark = 0.10 } },
+		{ id = "long_sight", cat = "Offence", name = "Long Sight", text = "All towers +8% range.", mods = { range = { All = 1.08 } } },
+		{ id = "iron_will", cat = "Defence", name = "Iron Will", text = "Hero max health +30%.", mods = { heroHp = 1.30 } },
+		{ id = "swift_wardens", cat = "Defence", name = "Warded Vault", text = "Carriers need +10s longer to escape.", mods = { carrierSeconds = 10 } },
+		{ id = "quick_hands", cat = "Hero and Mount", name = "Quick Hands", text = "Hero abilities recharge 20% faster, max health -15%.", mods = { heroCd = 0.8, heroHp = 0.85 } },
+		{ id = "heavy_charge", cat = "Hero and Mount", name = "Heavy Charge", text = "Horse charge +50% damage, 30% longer recovery.", mods = { chargeDmg = 1.5, chargeCd = 1.3 } },
+		{ id = "banner_drill", cat = "NPC Support", name = "Banner Drill", text = "Rally Standard activates 20% more often.", mods = { rallyInterval = 0.8 } },
+		{ id = "bounty_hunt", cat = "Economy", name = "Bounty Hunt", text = "Kill rewards +15%, wave clear bonus -10%.", mods = { bounty = 1.15, clearBonus = 0.9 } },
+		{ id = "salvage", cat = "Economy", name = "Salvage", text = "Selling towers refunds +15% more.", mods = { sell = 0.15 } },
+		{ id = "steady_vault", cat = "Special", name = "Steady Vault", text = "Recovered cores are safe for +10s and recovery pays +25.", mods = { coreImmune = 10, recoverCash = 25 } },
+	},
+}
+
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
 
 return C

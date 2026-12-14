@@ -37,6 +37,7 @@ end
 
 hud = Hud.new({
 	onBuild = setPlacing,
+	onVote = function(i) hud:setVote(i); send({ type = "vote", index = i }) end,
 	onHost = function()
 		local p = hud.last and hud.last.phase
 		send({ type = if p == "Lobby" then "start" elseif p == "Preparation" then "nextWave" else "restart" })

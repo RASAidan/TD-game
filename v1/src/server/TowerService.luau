@@ -5,6 +5,7 @@ local Config = require(RS.V1.Config)
 local Placement = require(RS.V1.Placement)
 local EnemyService = require(script.Parent.EnemyService)
 local Telemetry = require(script.Parent.Telemetry)
+local Mods = require(script.Parent.Modifiers)
 
 local TowerService = { towers = {}, fx = nil }
 local folder, nextId = nil, 0
@@ -21,8 +22,8 @@ end
 
 local function stat(t, key)
 	local mult = 1
-	if key == "damage" then mult = Config.UPGRADE.damageMult ^ (t.level - 1)
-	elseif key == "range" then mult = Config.UPGRADE.rangeMult ^ (t.level - 1) end
+	if key == "damage" then mult = Config.UPGRADE.damageMult ^ (t.level - 1) * Mods.fam("dmg", t.def.family)
+	elseif key == "range" then mult = Config.UPGRADE.rangeMult ^ (t.level - 1) * Mods.fam("range", t.def.family) * Mods.fam("range", "All") end
 	return t.def[key] * mult
 end
 
@@ -55,7 +56,7 @@ local function sync(t)
 	m:SetAttribute("Damage", math.round(stat(t, "damage")))
 	m:SetAttribute("Targeting", t.targeting)
 	m:SetAttribute("UpgradeCost", t.def.upgradeCost[t.level] or 0)
-	m:SetAttribute("SellValue", math.floor(t.spent * Config.MATCH.sellRefund))
+	m:SetAttribute("SellValue", math.floor(t.spent * (Config.MATCH.sellRefund + Mods.get().sell)))
 end
 
 --- Returns ok, reasonOrNil. `spend(amount)->bool` is the economy hook.
@@ -98,7 +99,7 @@ end
 function TowerService.sell(id: number, refund)
 	local t, i = find(id)
 	if not t then return false, "No tower" end
-	local value = math.floor(t.spent * Config.MATCH.sellRefund)
+	local value = math.floor(t.spent * (Config.MATCH.sellRefund + Mods.get().sell))
 	refund(value)
 	Telemetry.sold(t.defId, value)
 	t.model:Destroy()
@@ -142,25 +143,29 @@ local function fire(t, target, now)
 	local def = t.def
 	local dmg = stat(t, "damage")
 	local uid = t.ownerUserId
+	local data = Mods.get()
+	if def.family == "Siege" and target.def.boss then dmg *= data.bossSiege end
+	local radius = (def.splashRadius or 0) * data.splash
 	if def.behaviour == "SingleTarget" then
-		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus end
+		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus * data.priority end
 		EnemyService.damage(target, dmg, uid, t.defId)
 	elseif def.behaviour == "Splash" then
 		local c = target.pos
 		for _, e in EnemyService.active do
-			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid, t.defId) end
+			if not e.dead and (e.pos - c).Magnitude <= radius then EnemyService.damage(e, dmg, uid, t.defId) end
 		end
 	elseif def.behaviour == "Control" then
 		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
+		if def.family == "Frost" and data.frostMark > 0 and not def.markBonus then EnemyService.applyMark(target, data.frostMark, 3) end
 		EnemyService.damage(target, dmg, uid, t.defId)
 	end
 	local mult = 1
 	if now < (t.rallyUntil or 0) then mult += Config.NPC.rally.attackSpeed end
 	if now < (t.cryUntil or 0) then mult += Config.HERO.cry.attackSpeed end
-	t.nextShot = now + def.cooldown / math.min(mult, Config.BUFF_CAP)
+	t.nextShot = now + def.cooldown * Mods.fam("cd", def.family) / math.min(mult, Config.BUFF_CAP)
 	-- presentation only: clients draw the beam
-	TowerService.fx:FireAllClients("shot", origin(t), target.pos + Vector3.new(0, target.def.size.Y / 2, 0), def.beam, def.splashRadius or 0)
+	TowerService.fx:FireAllClients("shot", origin(t), target.pos + Vector3.new(0, target.def.size.Y / 2, 0), def.beam, radius)
 end
 
 function TowerService.tick(dt: number)
@@ -171,6 +176,10 @@ function TowerService.tick(dt: number)
 			if target then fire(t, target, now) end
 		end
 	end
+end
+
+function TowerService.resync()
+	for _, t in TowerService.towers do sync(t) end
 end
 
 function TowerService.clear()
