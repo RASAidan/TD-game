@@ -68,7 +68,13 @@ function EnemyService.tick(dt: number)
 			local blocked = now < e.stunUntil
 			if EnemyService.contact and EnemyService.contact(e, dt, now) then blocked = true end
 			local slow = if now < e.slowUntil then e.slowPct else 0
-			local step = e.def.speed * (1 - slow) * dt
+			local step = e.def.speed * (1 - slow) * (e.speedMult or 1) * dt
+			if now < (e.holdUntil or 0) then blocked = true end
+			if e.def.boss then
+				local ahead = Route.at(math.min(e.dist + 2, Route.length))
+				local f = Vector3.new(ahead.X - e.pos.X, 0, ahead.Z - e.pos.Z)
+				if f.Magnitude > 0.01 then e.facing = f.Unit end
+			end
 			if not blocked then e.dist += if e.carrier then -step else step end
 			if e.carrier and (e.dist <= 0 or now >= e.carryExpires) then
 				-- carrier reached spawn, or the recovery timer ran out: the core is permanently lost
@@ -112,9 +118,13 @@ function EnemyService.makeCarrier(e, seconds: number)
 end
 
 --- Single entry point for damage (armour, mark). Returns damage actually dealt.
-function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?): number
+function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?, fromPos: Vector3?): number
 	if e.dead then return 0 end
 	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
+	if e.shielded and fromPos and e.facing then -- Warden P2: directional damage reduction
+		local to = Vector3.new(fromPos.X - e.pos.X, 0, fromPos.Z - e.pos.Z)
+		if to.Magnitude > 0.1 and to.Unit:Dot(e.facing) > Config.BOSS.shield.arcDot then amount *= (1 - Config.BOSS.shield.reduction) end
+	end
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
 	Telemetry.damage(source, amount)

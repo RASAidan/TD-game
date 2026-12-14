@@ -101,6 +101,14 @@ function Hud.new(cb)
 		self.draftBtns[i] = b
 	end
 	self.myVote = nil
+	local rp = Instance.new("TextLabel")
+	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(520, 320), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.TextColor3, rp.TextSize, rp.Font, rp.RichText = FG, 16, Enum.Font.Gotham, true
+	rp.TextXAlignment, rp.TextYAlignment, rp.Visible = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false
+	rp.Parent = g
+	corner(rp)
+	Instance.new("UIPadding", rp).PaddingLeft = UDim.new(0, 14)
+	self.results = rp
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -169,10 +177,19 @@ function Hud:setState(st)
 	else
 		self.myVote = nil
 	end
-	if p == "Victory" or p == "Defeat" then
-		self.toastL.Text = if p == "Victory" then "VICTORY" else `DEFEAT: {st.reason}`
-		self.toastL.Visible = true
-		self.toastStamp = nil
+	local r = st.results
+	self.results.Visible = r ~= nil
+	if r then
+		local lines = { `<b>{if p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		for _, pl in r.players do
+			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
+			table.insert(lines, `  Towers {pl.towerDamage} dmg ({pl.towers} built)  Hero {pl.heroDamage}  Horse {pl.mountDamage}`)
+			table.insert(lines, `  Rally buffs {pl.rally}  Wall {pl.wall}s  Cores recovered {pl.recovered}  Kills {pl.kills}`)
+		end
+		table.insert(lines, "")
+		table.insert(lines, r.goal)
+		self.results.Text = table.concat(lines, "\n")
 	end
+	if r then self.toastL.Visible = false end
 end
 return Hud

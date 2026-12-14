@@ -154,6 +154,18 @@ end)
 remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then hud:toast(a); return end
 	if kind == "charge" then onHeroFx(kind, a); return end
+	if kind == "telegraph" then -- boss attack warning: red ring that fills over the windup (a = pos, b = radius, color = seconds)
+		local r, secs = b, color
+		local ringT = Instance.new("Part")
+		ringT.Anchored, ringT.CanCollide, ringT.CanQuery, ringT.CanTouch = true, false, false, false
+		ringT.Shape, ringT.Material, ringT.Color, ringT.Transparency = Enum.PartType.Cylinder, Enum.Material.Neon, Color3.fromRGB(255, 60, 60), 0.75
+		ringT.Size = Vector3.new(0.3, r * 2, r * 2)
+		ringT.CFrame = CFrame.new(a.X, 0.2, a.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ringT.Parent = workspace
+		game:GetService("TweenService"):Create(ringT, TweenInfo.new(secs), { Transparency = 0.3 }):Play()
+		Debris:AddItem(ringT, secs + 0.2)
+		return
+	end
 	if kind ~= "shot" then return end
 	local len = (b - a).Magnitude
 	local beam = Instance.new("Part")

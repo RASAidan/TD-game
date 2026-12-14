@@ -121,6 +121,17 @@ C.DRAFT = {
 	},
 }
 
+-- Siege Warden (§8.4). Runs at normal sim speed always. Provisional values.
+C.BOSS = {
+	phase2 = 0.66, phase3 = 0.33,
+	shield = { reduction = 0.6, arcDot = 0.3, up = 8, down = 4, speedMult = 0.6, color = Color3.fromRGB(70, 120, 220) },
+	breaker = { cd = 20, telegraph = 3, radius = 14, disrupt = 6 }, -- disrupts (never destroys) towers
+}
+
+-- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
+C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
+C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
+
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
 
 return C
@@ -205,7 +216,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000016"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000017"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -242,7 +253,66 @@ function Arena.build(): Folder
 	return world
 end
 return Arena
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">CoreService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">BossService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Siege Warden phases (8 Hz). P1 Advance (>66% HP) / P2 Shield Formation (front-arc reduction, cycling stance) /
+-- P3 Siege Breaker (telegraphed, disrupts towers temporarily, boss holds still = hero/mount window).
+-- Always normal simulation speed: nothing here reads wave speed.
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local EnemyService = require(script.Parent.EnemyService)
+local TowerService = require(script.Parent.TowerService)
+local Telemetry = require(script.Parent.Telemetry)
+
+local B = Config.BOSS
+local Boss = {}
+local remotes
+function Boss.init(r) remotes = r end
+
+function Boss.tick(dt: number)
+	local now = os.clock()
+	for _, e in EnemyService.active do
+		if e.def.boss and not e.dead then
+			local frac = e.hp / e.maxHp
+			local phase = if frac > B.phase2 then 1 elseif frac > B.phase3 then 2 else 3
+			if phase ~= e.phase then
+				e.phase = phase
+				e.stanceStart = now
+				Telemetry.event("bossPhase", { phase = phase })
+				remotes.Fx:FireAllClients("toast", if phase == 2 then "Siege Warden raises its shield!" else "Siege Warden: SIEGE BREAKER!")
+			end
+			if phase == 2 then
+				e.shielded = (now - e.stanceStart) % (B.shield.up + B.shield.down) < B.shield.up
+			else
+				e.shielded = false
+			end
+			e.speedMult = if e.shielded then B.shield.speedMult else 1
+			e.part.Color = if e.shielded then B.shield.color else e.def.color
+			e.part:SetAttribute("Shielded", e.shielded)
+			if phase == 3 then
+				e.breakAt = e.breakAt or (now + B.breaker.cd * 0.5)
+				if e.windupEnd then
+					if now >= e.windupEnd then
+						local n = 0
+						for _, t in TowerService.towers do
+							if (Vector3.new(t.pos.X, 0, t.pos.Z) - Vector3.new(e.pos.X, 0, e.pos.Z)).Magnitude <= B.breaker.radius then
+								t.disruptedUntil = now + B.breaker.disrupt
+								n += 1
+							end
+						end
+						Telemetry.event("siegeBreaker", { towersDisrupted = n })
+						e.windupEnd, e.breakAt = nil, now + B.breaker.cd
+					end
+				elseif now >= e.breakAt then
+					e.windupEnd = now + B.breaker.telegraph
+					e.holdUntil = e.windupEnd -- stands still while winding up: counterplay window
+					remotes.Fx:FireAllClients("telegraph", e.pos, B.breaker.radius, B.breaker.telegraph)
+				end
+			end
+		end
+	end
+end
+return Boss
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">CoreService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Core Recovery ledger (§11). One authoritative life model: cores not Lost = lives; defeat when all 10 are Lost.
 -- States per core: Available -> Stolen/Carried -> Recovered (back to Available, brief immunity) | Lost.
 local RS = game:GetService("ReplicatedStorage")
@@ -310,7 +380,7 @@ function Core.carrierLeft(now: number): number
 	return math.max(0, best)
 end
 return Core
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">DraftService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">DraftService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Shared team draft (§10): 3 options, majority vote, deterministic tie-break, 15 s, early end on majority / all voted.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -379,7 +449,7 @@ function Draft.snapshot(now: number)
 	return { options = out, timeLeft = math.max(0, st.endsAt - now) }
 end
 return Draft
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Enemies: pooled parts, fixed-route movement at 20 Hz from the central scheduler, status by timestamp.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -449,7 +519,13 @@ function EnemyService.tick(dt: number)
 			local blocked = now < e.stunUntil
 			if EnemyService.contact and EnemyService.contact(e, dt, now) then blocked = true end
 			local slow = if now < e.slowUntil then e.slowPct else 0
-			local step = e.def.speed * (1 - slow) * dt
+			local step = e.def.speed * (1 - slow) * (e.speedMult or 1) * dt
+			if now < (e.holdUntil or 0) then blocked = true end
+			if e.def.boss then
+				local ahead = Route.at(math.min(e.dist + 2, Route.length))
+				local f = Vector3.new(ahead.X - e.pos.X, 0, ahead.Z - e.pos.Z)
+				if f.Magnitude > 0.01 then e.facing = f.Unit end
+			end
 			if not blocked then e.dist += if e.carrier then -step else step end
 			if e.carrier and (e.dist <= 0 or now >= e.carryExpires) then
 				-- carrier reached spawn, or the recovery timer ran out: the core is permanently lost
@@ -493,9 +569,13 @@ function EnemyService.makeCarrier(e, seconds: number)
 end
 
 --- Single entry point for damage (armour, mark). Returns damage actually dealt.
-function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?): number
+function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?, fromPos: Vector3?): number
 	if e.dead then return 0 end
 	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
+	if e.shielded and fromPos and e.facing then -- Warden P2: directional damage reduction
+		local to = Vector3.new(fromPos.X - e.pos.X, 0, fromPos.Z - e.pos.Z)
+		if to.Magnitude > 0.1 and to.Unit:Dot(e.facing) > Config.BOSS.shield.arcDot then amount *= (1 - Config.BOSS.shield.reduction) end
+	end
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
 	Telemetry.damage(source, amount)
@@ -538,7 +618,7 @@ function EnemyService.count(): number
 	return n
 end
 return EnemyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">HeroService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">HeroService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero: Mobile / Wall modes, basic attack, Shield Bash, War Cry, War Horse (separate HP). Server decides every outcome.
 -- Character movement is client-owned (Roblox default); we validate speed and range, never damage claims.
 local Players = game:GetService("Players")
@@ -668,7 +748,7 @@ function actions.attack(h, r, now)
 	local t = nearestInFront(r, H.attack.range, H.attack.cone)
 	h.cd.attack = now + H.attack.cd * Mods.get().heroCd
 	if t then
-		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero")
+		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero", r.Position)
 		remotes.Fx:FireAllClients("shot", r.Position + Vector3.new(0, 1, 0), t.pos + Vector3.new(0, 2, 0), Color3.new(1, 1, 1), 0)
 	end
 end
@@ -682,7 +762,7 @@ function actions.bash(h, r, now)
 		if not e.dead then
 			local rel = flat(e.pos) - flat(r.Position)
 			if rel.Magnitude <= H.bash.range and (rel.Magnitude < 0.5 or rel.Unit:Dot(look) >= 0.3) then
-				EnemyService.damage(e, H.bash.damage, h.player.UserId, "hero")
+				EnemyService.damage(e, H.bash.damage, h.player.UserId, "hero", r.Position)
 				if EnemyService.stun(e, H.bash.stun) then n += 1 end
 			end
 		end
@@ -766,7 +846,7 @@ function actions.charge(h, r, now)
 			local rel = flat(e.pos) - flat(r.Position)
 			local along, lateral = rel:Dot(look), math.abs(rel:Dot(right))
 			if along >= -1 and along <= C.length and lateral <= C.halfWidth then
-				EnemyService.damage(e, C.damage * Mods.get().chargeDmg, h.player.UserId, "mount")
+				EnemyService.damage(e, C.damage * Mods.get().chargeDmg, h.player.UserId, "mount", r.Position)
 				EnemyService.applySlow(e, C.slowPct, C.slowSeconds)
 				hits += 1
 			end
@@ -882,7 +962,7 @@ function Hero.init(r)
 	EnemyService.contact = Hero.contact
 end
 return Hero
-]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000E"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000F"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Config = require(RS.V1.Config)
@@ -893,6 +973,7 @@ local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
 local Hero = require(script.Parent.HeroService)
 local NPC = require(script.Parent.NPCService)
+local Boss = require(script.Parent.BossService)
 local Match = require(script.Parent.MatchService)
 
 local remotes = Net.get()
@@ -901,6 +982,7 @@ EnemyService.init(world.Enemies)
 TowerService.init(world.Towers, remotes.Fx)
 Hero.init(remotes)
 NPC.init(remotes)
+Boss.init(remotes)
 Match.init(remotes)
 
 -- Per-player rate limit on every client request (§19: validate everything).
@@ -917,10 +999,11 @@ Scheduler.add("enemies", Config.SCHED.enemyHz, EnemyService.tick)
 Scheduler.add("match", Config.SCHED.enemyHz, Match.tick)
 Scheduler.add("towers", Config.SCHED.towerHz, TowerService.tick)
 Scheduler.add("hero", Config.SCHED.towerHz, Hero.tick)
+Scheduler.add("boss", Config.SCHED.towerHz, Boss.tick)
 Scheduler.add("npc", Config.SCHED.towerHz, NPC.tick)
 Scheduler.add("hud", Config.SCHED.hudHz, Match.broadcast)
 Scheduler.start()
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match state machine + pooled cash + core ledger. Server owns everything; clients only send requests.
 -- Lobby -> Preparation -> WaveActive -> (WaveComplete) -> [Draft: milestone 5] -> Preparation ... -> Victory | Defeat
 local Players = game:GetService("Players")
@@ -1024,6 +1107,25 @@ local function onCarrierEnd(e, how)
 	if Core.lose(1, e, how) and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
 end
 
+local function results()
+	local W, out = Config.CONTRIB, {}
+	local total = 0
+	for uid, p in Telemetry.players() do
+		local pl = Players:GetPlayerByUserId(uid)
+		local score = (p.towerDamage or 0) + (p.heroDamage or 0) + (p.mountDamage or 0)
+			+ (p.rallyBuffs or 0) * W.rallyBuff + (p.wallSeconds or 0) * W.wallSecond + (p.coresRecovered or 0) * W.coreRecovered
+			+ (p.stuns or 0) * W.stun + (p.warCryTowers or 0) * W.warCryTower + (p.chargeHits or 0) * W.chargeHit
+		total += score
+		table.insert(out, { name = if pl then pl.DisplayName else tostring(uid), score = math.floor(score),
+			towerDamage = math.floor(p.towerDamage or 0), heroDamage = math.floor(p.heroDamage or 0), mountDamage = math.floor(p.mountDamage or 0),
+			rally = p.rallyBuffs or 0, wall = math.floor(p.wallSeconds or 0), recovered = p.coresRecovered or 0,
+			kills = (s.stats[uid] and s.stats[uid].kills) or 0, towers = (s.stats[uid] and s.stats[uid].towersBuilt) or 0 })
+	end
+	for _, r in out do r.share = if total > 0 then math.round(r.score / total * 100) else 0 end
+	return { players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
+		goal = Config.NEXT_GOAL }
+end
+
 local function snapshot()
 	local now = os.clock()
 	return {
@@ -1031,7 +1133,8 @@ local function snapshot()
 		carriers = #Core.carriers, carrierLeft = Core.carrierLeft(now), draft = Draft.snapshot(now), adj = s.adj,
 		speed = s.speed, timeLeft = if s.phase == "Preparation" then math.max(0, s.phaseEnd - now) else 0,
 		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers,
-		maxTowers = M.maxTowers, reason = s.reason, stats = s.stats,
+		maxTowers = M.maxTowers, reason = s.reason,
+		results = if s.phase == "Victory" or s.phase == "Defeat" then results() else nil,
 	}
 end
 
@@ -1162,7 +1265,7 @@ function Match.request(p, d)
 	end
 end
 return Match
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Draft effects for the current match. Reset at match start; every consumer reads through here (config-driven).
 local ADDITIVE = { sell = true, carrierSeconds = true, coreImmune = true, recoverCash = true, frostMark = true }
 local Mods = {}
@@ -1191,7 +1294,7 @@ function Mods.apply(mods)
 	end
 end
 return Mods
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">NPCService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">NPCService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Field Standard-Bearer: one per player. Lightweight state machine (no Humanoid, no pathfinding, no per-NPC script).
 -- Rally Standard: +8% tower attack speed for 5 s every 18 s, one tower per effect, never stacks on the same tower.
 local Players = game:GetService("Players")
@@ -1264,7 +1367,7 @@ function NPC.init(r)
 	end)
 end
 return NPC
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
 local RunService = game:GetService("RunService")
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
@@ -1290,7 +1393,7 @@ function Scheduler.start()
 	end)
 end
 return Scheduler
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Backend tracker: server-side only, no client trust. Collects per-match balance + performance data so
 -- tuning decisions come from measurements (§15.3, §25.3), not feel. Summary is printed as one JSON line
 -- ("[V1Telemetry] {...}") and saved once per match to DataStore "V1MatchSummaries" (idempotent by matchId).
@@ -1415,7 +1518,7 @@ end
 function Telemetry.current() return summary("InProgress", "") end
 
 return Telemetry
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -1565,17 +1668,17 @@ local function fire(t, target, now)
 	local radius = (def.splashRadius or 0) * data.splash
 	if def.behaviour == "SingleTarget" then
 		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus * data.priority end
-		EnemyService.damage(target, dmg, uid, t.defId)
+		EnemyService.damage(target, dmg, uid, t.defId, t.pos)
 	elseif def.behaviour == "Splash" then
 		local c = target.pos
 		for _, e in EnemyService.active do
-			if not e.dead and (e.pos - c).Magnitude <= radius then EnemyService.damage(e, dmg, uid, t.defId) end
+			if not e.dead and (e.pos - c).Magnitude <= radius then EnemyService.damage(e, dmg, uid, t.defId, t.pos) end
 		end
 	elseif def.behaviour == "Control" then
 		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
 		if def.family == "Frost" and data.frostMark > 0 and not def.markBonus then EnemyService.applyMark(target, data.frostMark, 3) end
-		EnemyService.damage(target, dmg, uid, t.defId)
+		EnemyService.damage(target, dmg, uid, t.defId, t.pos)
 	end
 	local mult = 1
 	if now < (t.rallyUntil or 0) then mult += Config.NPC.rally.attackSpeed end
@@ -1588,7 +1691,13 @@ end
 function TowerService.tick(dt: number)
 	local now = os.clock()
 	for _, t in TowerService.towers do
-		if now >= t.nextShot then
+		local dis = now < (t.disruptedUntil or 0) -- Siege Breaker: temporary, never permanent
+		if dis ~= t.wasDisrupted then
+			t.wasDisrupted = dis
+			t.model:SetAttribute("Disrupted", dis)
+			t.model.Head.Transparency = if dis then 0.8 else 0
+		end
+		if not dis and now >= t.nextShot then
 			local target = pick(t, stat(t, "range"))
 			if target then fire(t, target, now) end
 		end
@@ -1604,7 +1713,7 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001D"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001C"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001B"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001E"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001D"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -1688,7 +1797,7 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
 -- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
 local Players = game:GetService("Players")
@@ -1763,7 +1872,7 @@ function HeroControls.start(send)
 	end
 end
 return HeroControls
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -1866,6 +1975,14 @@ function Hud.new(cb)
 		self.draftBtns[i] = b
 	end
 	self.myVote = nil
+	local rp = Instance.new("TextLabel")
+	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(520, 320), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.TextColor3, rp.TextSize, rp.Font, rp.RichText = FG, 16, Enum.Font.Gotham, true
+	rp.TextXAlignment, rp.TextYAlignment, rp.Visible = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false
+	rp.Parent = g
+	corner(rp)
+	Instance.new("UIPadding", rp).PaddingLeft = UDim.new(0, 14)
+	self.results = rp
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -1934,14 +2051,23 @@ function Hud:setState(st)
 	else
 		self.myVote = nil
 	end
-	if p == "Victory" or p == "Defeat" then
-		self.toastL.Text = if p == "Victory" then "VICTORY" else `DEFEAT: {st.reason}`
-		self.toastL.Visible = true
-		self.toastStamp = nil
+	local r = st.results
+	self.results.Visible = r ~= nil
+	if r then
+		local lines = { `<b>{if p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		for _, pl in r.players do
+			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
+			table.insert(lines, `  Towers {pl.towerDamage} dmg ({pl.towers} built)  Hero {pl.heroDamage}  Horse {pl.mountDamage}`)
+			table.insert(lines, `  Rally buffs {pl.rally}  Wall {pl.wall}s  Cores recovered {pl.recovered}  Kills {pl.kills}`)
+		end
+		table.insert(lines, "")
+		table.insert(lines, r.goal)
+		self.results.Text = table.concat(lines, "\n")
 	end
+	if r then self.toastL.Visible = false end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001A"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")
@@ -2097,6 +2223,18 @@ end)
 remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then hud:toast(a); return end
 	if kind == "charge" then onHeroFx(kind, a); return end
+	if kind == "telegraph" then -- boss attack warning: red ring that fills over the windup (a = pos, b = radius, color = seconds)
+		local r, secs = b, color
+		local ringT = Instance.new("Part")
+		ringT.Anchored, ringT.CanCollide, ringT.CanQuery, ringT.CanTouch = true, false, false, false
+		ringT.Shape, ringT.Material, ringT.Color, ringT.Transparency = Enum.PartType.Cylinder, Enum.Material.Neon, Color3.fromRGB(255, 60, 60), 0.75
+		ringT.Size = Vector3.new(0.3, r * 2, r * 2)
+		ringT.CFrame = CFrame.new(a.X, 0.2, a.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ringT.Parent = workspace
+		game:GetService("TweenService"):Create(ringT, TweenInfo.new(secs), { Transparency = 0.3 }):Play()
+		Debris:AddItem(ringT, secs + 0.2)
+		return
+	end
 	if kind ~= "shot" then return end
 	local len = (b - a).Magnitude
 	local beam = Instance.new("Part")

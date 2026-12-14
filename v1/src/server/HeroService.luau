@@ -128,7 +128,7 @@ function actions.attack(h, r, now)
 	local t = nearestInFront(r, H.attack.range, H.attack.cone)
 	h.cd.attack = now + H.attack.cd * Mods.get().heroCd
 	if t then
-		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero")
+		EnemyService.damage(t, H.attack.damage, h.player.UserId, "hero", r.Position)
 		remotes.Fx:FireAllClients("shot", r.Position + Vector3.new(0, 1, 0), t.pos + Vector3.new(0, 2, 0), Color3.new(1, 1, 1), 0)
 	end
 end
@@ -142,7 +142,7 @@ function actions.bash(h, r, now)
 		if not e.dead then
 			local rel = flat(e.pos) - flat(r.Position)
 			if rel.Magnitude <= H.bash.range and (rel.Magnitude < 0.5 or rel.Unit:Dot(look) >= 0.3) then
-				EnemyService.damage(e, H.bash.damage, h.player.UserId, "hero")
+				EnemyService.damage(e, H.bash.damage, h.player.UserId, "hero", r.Position)
 				if EnemyService.stun(e, H.bash.stun) then n += 1 end
 			end
 		end
@@ -226,7 +226,7 @@ function actions.charge(h, r, now)
 			local rel = flat(e.pos) - flat(r.Position)
 			local along, lateral = rel:Dot(look), math.abs(rel:Dot(right))
 			if along >= -1 and along <= C.length and lateral <= C.halfWidth then
-				EnemyService.damage(e, C.damage * Mods.get().chargeDmg, h.player.UserId, "mount")
+				EnemyService.damage(e, C.damage * Mods.get().chargeDmg, h.player.UserId, "mount", r.Position)
 				EnemyService.applySlow(e, C.slowPct, C.slowSeconds)
 				hits += 1
 			end

@@ -102,6 +102,25 @@ local function onCarrierEnd(e, how)
 	if Core.lose(1, e, how) and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
 end
 
+local function results()
+	local W, out = Config.CONTRIB, {}
+	local total = 0
+	for uid, p in Telemetry.players() do
+		local pl = Players:GetPlayerByUserId(uid)
+		local score = (p.towerDamage or 0) + (p.heroDamage or 0) + (p.mountDamage or 0)
+			+ (p.rallyBuffs or 0) * W.rallyBuff + (p.wallSeconds or 0) * W.wallSecond + (p.coresRecovered or 0) * W.coreRecovered
+			+ (p.stuns or 0) * W.stun + (p.warCryTowers or 0) * W.warCryTower + (p.chargeHits or 0) * W.chargeHit
+		total += score
+		table.insert(out, { name = if pl then pl.DisplayName else tostring(uid), score = math.floor(score),
+			towerDamage = math.floor(p.towerDamage or 0), heroDamage = math.floor(p.heroDamage or 0), mountDamage = math.floor(p.mountDamage or 0),
+			rally = p.rallyBuffs or 0, wall = math.floor(p.wallSeconds or 0), recovered = p.coresRecovered or 0,
+			kills = (s.stats[uid] and s.stats[uid].kills) or 0, towers = (s.stats[uid] and s.stats[uid].towersBuilt) or 0 })
+	end
+	for _, r in out do r.share = if total > 0 then math.round(r.score / total * 100) else 0 end
+	return { players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
+		goal = Config.NEXT_GOAL }
+end
+
 local function snapshot()
 	local now = os.clock()
 	return {
@@ -109,7 +128,8 @@ local function snapshot()
 		carriers = #Core.carriers, carrierLeft = Core.carrierLeft(now), draft = Draft.snapshot(now), adj = s.adj,
 		speed = s.speed, timeLeft = if s.phase == "Preparation" then math.max(0, s.phaseEnd - now) else 0,
 		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers,
-		maxTowers = M.maxTowers, reason = s.reason, stats = s.stats,
+		maxTowers = M.maxTowers, reason = s.reason,
+		results = if s.phase == "Victory" or s.phase == "Defeat" then results() else nil,
 	}
 end
 

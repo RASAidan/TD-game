@@ -121,6 +121,17 @@ C.DRAFT = {
 	},
 }
 
+-- Siege Warden (§8.4). Runs at normal sim speed always. Provisional values.
+C.BOSS = {
+	phase2 = 0.66, phase3 = 0.33,
+	shield = { reduction = 0.6, arcDot = 0.3, up = 8, down = 4, speedMult = 0.6, color = Color3.fromRGB(70, 120, 220) },
+	breaker = { cd = 20, telegraph = 3, radius = 14, disrupt = 6 }, -- disrupts (never destroys) towers
+}
+
+-- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
+C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
+C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
+
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
 
 return C

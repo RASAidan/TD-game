@@ -148,17 +148,17 @@ local function fire(t, target, now)
 	local radius = (def.splashRadius or 0) * data.splash
 	if def.behaviour == "SingleTarget" then
 		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus * data.priority end
-		EnemyService.damage(target, dmg, uid, t.defId)
+		EnemyService.damage(target, dmg, uid, t.defId, t.pos)
 	elseif def.behaviour == "Splash" then
 		local c = target.pos
 		for _, e in EnemyService.active do
-			if not e.dead and (e.pos - c).Magnitude <= radius then EnemyService.damage(e, dmg, uid, t.defId) end
+			if not e.dead and (e.pos - c).Magnitude <= radius then EnemyService.damage(e, dmg, uid, t.defId, t.pos) end
 		end
 	elseif def.behaviour == "Control" then
 		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
 		if def.family == "Frost" and data.frostMark > 0 and not def.markBonus then EnemyService.applyMark(target, data.frostMark, 3) end
-		EnemyService.damage(target, dmg, uid, t.defId)
+		EnemyService.damage(target, dmg, uid, t.defId, t.pos)
 	end
 	local mult = 1
 	if now < (t.rallyUntil or 0) then mult += Config.NPC.rally.attackSpeed end
@@ -171,7 +171,13 @@ end
 function TowerService.tick(dt: number)
 	local now = os.clock()
 	for _, t in TowerService.towers do
-		if now >= t.nextShot then
+		local dis = now < (t.disruptedUntil or 0) -- Siege Breaker: temporary, never permanent
+		if dis ~= t.wasDisrupted then
+			t.wasDisrupted = dis
+			t.model:SetAttribute("Disrupted", dis)
+			t.model.Head.Transparency = if dis then 0.8 else 0
+		end
+		if not dis and now >= t.nextShot then
 			local target = pick(t, stat(t, "range"))
 			if target then fire(t, target, now) end
 		end
