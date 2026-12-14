@@ -15,6 +15,9 @@ function Boss.init(r) remotes = r end
 
 function Boss.tick(dt: number)
 	local now = os.clock()
+	for _, e in EnemyService.active do -- expire war-drum haste on escorts
+		if e.drumUntil and now >= e.drumUntil then e.drumUntil, e.speedMult = nil, nil end
+	end
 	for _, e in EnemyService.active do
 		if e.def.boss and not e.dead then
 			local frac = e.hp / e.maxHp
@@ -23,7 +26,21 @@ function Boss.tick(dt: number)
 				e.phase = phase
 				e.stanceStart = now
 				Telemetry.event("bossPhase", { phase = phase })
-				remotes.Fx:FireAllClients("toast", if phase == 2 then "Siege Warden raises its shield!" else "Siege Warden: SIEGE BREAKER!")
+				remotes.Fx:FireAllClients("toast", if phase == 2 then `{Config.ENEMIES.SiegeWarden.lore} raises its shield!` else `{Config.ENEMIES.SiegeWarden.lore}: SIEGE BREAKER!`)
+			end
+			if phase == 1 then -- Advance: periodic war drums haste nearby escorts (pressure, then relief when the drums stop)
+				e.nextDrum = e.nextDrum or (now + B.advance.interval * 0.5)
+				if now >= e.nextDrum then
+					e.nextDrum = now + B.advance.interval
+					local n = 0
+					for _, o in EnemyService.active do
+						if o ~= e and not o.dead and not o.def.boss and (o.pos - e.pos).Magnitude <= B.advance.radius then
+							o.speedMult, o.drumUntil = B.advance.speedMult, now + B.advance.seconds
+							n += 1
+						end
+					end
+					if n > 0 then remotes.Fx:FireAllClients("toast", "War drums! The horde surges forward") end
+				end
 			end
 			if phase == 2 then
 				e.shielded = (now - e.stanceStart) % (B.shield.up + B.shield.down) < B.shield.up
