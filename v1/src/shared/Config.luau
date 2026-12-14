@@ -130,6 +130,8 @@ C.BOSS = {
 
 -- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
+-- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
+C.REWARD = { perWaveCleared = 20, winBonus = 100 }
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level

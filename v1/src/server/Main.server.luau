@@ -11,6 +11,7 @@ local Hero = require(script.Parent.HeroService)
 local NPC = require(script.Parent.NPCService)
 local Boss = require(script.Parent.BossService)
 local Match = require(script.Parent.MatchService)
+require(script.Parent.ProfileService).init()
 
 local remotes = Net.get()
 local world = Arena.build()

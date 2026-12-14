@@ -3,3 +3,4 @@ dist/
 build/
 *.log
 FREELANCER-BRIEF.*
+*.rbxlx.lock

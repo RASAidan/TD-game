@@ -130,6 +130,8 @@ C.BOSS = {
 
 -- Results screen contribution weights (damage-equivalent). Lets a builder and a brawler both read as contributing.
 C.CONTRIB = { rallyBuff = 150, wallSecond = 10, coreRecovered = 250, stun = 20, warCryTower = 40, chargeHit = 30 }
+-- Match coin reward (provisional; Phase 3 economy replaces). Never sold, never Robux-linked.
+C.REWARD = { perWaveCleared = 20, winBonus = 100 }
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
 C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
@@ -216,7 +218,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000017"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000018"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000017"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -975,6 +977,7 @@ local Hero = require(script.Parent.HeroService)
 local NPC = require(script.Parent.NPCService)
 local Boss = require(script.Parent.BossService)
 local Match = require(script.Parent.MatchService)
+require(script.Parent.ProfileService).init()
 
 local remotes = Net.get()
 local world = Arena.build()
@@ -1017,6 +1020,8 @@ local NPC = require(script.Parent.NPCService)
 local Core = require(script.Parent.CoreService)
 local Draft = require(script.Parent.DraftService)
 local Mods = require(script.Parent.Modifiers)
+local Profile = require(script.Parent.ProfileService)
+local HttpService = game:GetService("HttpService")
 
 local M = Config.MATCH
 local Match = {}
@@ -1024,7 +1029,7 @@ local s = {}
 local remotes
 
 local function newState()
-	s = { phase = "Lobby", wave = 0, cash = M.startCash, seed = math.random(1, 1000000), adj = 0, waveDefeats0 = 0, speed = 1, phaseEnd = 0,
+	s = { matchId = HttpService:GenerateGUID(false), phase = "Lobby", wave = 0, cash = M.startCash, seed = math.random(1, 1000000), adj = 0, waveDefeats0 = 0, speed = 1, phaseEnd = 0,
 		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "" }
 end
 
@@ -1079,6 +1084,9 @@ local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	Telemetry.waveEnd(s.cash, M.cores - Core.lost)
 	Telemetry.endMatch(phase, s.reason)
+	local won = phase == "Victory"
+	local coins = Config.REWARD.perWaveCleared * math.max(0, s.wave - (if won then 0 else 1)) + (if won then Config.REWARD.winBonus else 0)
+	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, coins, won) end -- idempotent by matchId
 end
 
 local function onKill(e, uid, source)
@@ -1367,7 +1375,92 @@ function NPC.init(r)
 	end)
 end
 return NPC
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">ProfileService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Player profile (§ persistence): one DataStore key per player, session-locked via UpdateAsync, idempotent rewards
+-- keyed by matchId, retry with backoff. Studio without API access: falls back to an in-memory profile (never errors).
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+
+local LOCK_SECONDS = 120 -- a lock older than this is treated as a dead server
+local SCHEMA = 1
+local Profile = { loaded = {} }
+local store = DataStoreService:GetDataStore("V1Profiles")
+local jobId = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false)
+
+local function default()
+	return { schema = SCHEMA, coins = 0, matches = 0, wins = 0, recentMatchIds = {}, lock = nil }
+end
+
+local function retry(fn)
+	for i = 1, 4 do
+		local ok, a, b = pcall(fn)
+		if ok then return true, a, b end
+		task.wait(0.5 * 2 ^ (i - 1) + math.random() * 0.25)
+	end
+	return false
+end
+
+--- Claim the session lock and load data. Returns the profile table (live, mutate via Profile.grant).
+function Profile.load(player: Player)
+	local key, got = "p_" .. player.UserId, nil
+	local ok = retry(function()
+		store:UpdateAsync(key, function(old)
+			old = old or default()
+			if old.lock and old.lock.job ~= jobId and os.time() - old.lock.t < LOCK_SECONDS then return nil end -- held elsewhere
+			old.lock = { job = jobId, t = os.time() }
+			got = old
+			return old
+		end)
+	end)
+	if not ok or not got then
+		got = default() -- storage unavailable or locked elsewhere: play on a temporary profile, never saved
+		got.temporary = true
+	end
+	Profile.loaded[player.UserId] = got
+	return got
+end
+
+--- Idempotent reward: the same matchId can never pay twice, even across servers or retries.
+function Profile.grant(userId: number, matchId: string, coins: number, won: boolean)
+	local p = Profile.loaded[userId]
+	if not p or table.find(p.recentMatchIds, matchId) then return false end
+	p.coins += coins
+	p.matches += 1
+	if won then p.wins += 1 end
+	table.insert(p.recentMatchIds, matchId)
+	if #p.recentMatchIds > 20 then table.remove(p.recentMatchIds, 1) end
+	return true
+end
+
+function Profile.release(player: Player)
+	local p = Profile.loaded[player.UserId]
+	Profile.loaded[player.UserId] = nil
+	if not p or p.temporary then return end
+	retry(function()
+		store:UpdateAsync("p_" .. player.UserId, function(old)
+			old = old or default()
+			if old.lock and old.lock.job ~= jobId then return nil end -- do not overwrite a newer session
+			p.lock = nil
+			return p
+		end)
+	end)
+end
+
+function Profile.init()
+	Players.PlayerAdded:Connect(function(pl) task.spawn(Profile.load, pl) end)
+	for _, pl in Players:GetPlayers() do task.spawn(Profile.load, pl) end
+	Players.PlayerRemoving:Connect(Profile.release)
+	game:BindToClose(function() for _, pl in Players:GetPlayers() do Profile.release(pl) end end)
+	task.spawn(function() -- keep the lock fresh
+		while true do
+			task.wait(60)
+			for uid, p in Profile.loaded do if not p.temporary then p.lock = { job = jobId, t = os.time() } end end
+		end
+	end)
+end
+return Profile
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
 local RunService = game:GetService("RunService")
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
@@ -1393,7 +1486,7 @@ function Scheduler.start()
 	end)
 end
 return Scheduler
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Backend tracker: server-side only, no client trust. Collects per-match balance + performance data so
 -- tuning decisions come from measurements (§15.3, §25.3), not feel. Summary is printed as one JSON line
 -- ("[V1Telemetry] {...}") and saved once per match to DataStore "V1MatchSummaries" (idempotent by matchId).
@@ -1518,7 +1611,7 @@ end
 function Telemetry.current() return summary("InProgress", "") end
 
 return Telemetry
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -1713,7 +1806,7 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001E"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001D"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -1830,7 +1923,7 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">HeroControls</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
 -- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
 local Players = game:GetService("Players")
@@ -1907,7 +2000,7 @@ function HeroControls.start(send)
 	end
 end
 return HeroControls
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -2104,7 +2197,7 @@ function Hud:setState(st)
 	if r then self.toastL.Visible = false end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX0000001C"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")

@@ -12,6 +12,8 @@ local NPC = require(script.Parent.NPCService)
 local Core = require(script.Parent.CoreService)
 local Draft = require(script.Parent.DraftService)
 local Mods = require(script.Parent.Modifiers)
+local Profile = require(script.Parent.ProfileService)
+local HttpService = game:GetService("HttpService")
 
 local M = Config.MATCH
 local Match = {}
@@ -19,7 +21,7 @@ local s = {}
 local remotes
 
 local function newState()
-	s = { phase = "Lobby", wave = 0, cash = M.startCash, seed = math.random(1, 1000000), adj = 0, waveDefeats0 = 0, speed = 1, phaseEnd = 0,
+	s = { matchId = HttpService:GenerateGUID(false), phase = "Lobby", wave = 0, cash = M.startCash, seed = math.random(1, 1000000), adj = 0, waveDefeats0 = 0, speed = 1, phaseEnd = 0,
 		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "" }
 end
 
@@ -74,6 +76,9 @@ local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	Telemetry.waveEnd(s.cash, M.cores - Core.lost)
 	Telemetry.endMatch(phase, s.reason)
+	local won = phase == "Victory"
+	local coins = Config.REWARD.perWaveCleared * math.max(0, s.wave - (if won then 0 else 1)) + (if won then Config.REWARD.winBonus else 0)
+	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, coins, won) end -- idempotent by matchId
 end
 
 local function onKill(e, uid, source)
