@@ -1,0 +1,110 @@
+--!nonstrict
+-- Enemies: pooled parts, fixed-route movement at 20 Hz from the central scheduler, status by timestamp.
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Route = require(RS.V1.Route)
+
+local EnemyService = { active = {}, onKill = nil, onLeak = nil }
+local pools, nextId, folder = {}, 0, nil
+
+function EnemyService.init(enemiesFolder) folder = enemiesFolder end
+
+local function acquire(typeName)
+	local pool = pools[typeName]
+	if not pool then pool = {}; pools[typeName] = pool end
+	local p = table.remove(pool)
+	if not p then
+		local def = Config.ENEMIES[typeName]
+		p = Instance.new("Part")
+		p.Name, p.Size, p.Color, p.Anchored = typeName, def.size, def.color, true
+		p.CanCollide, p.CanTouch = false, false
+	end
+	return p
+end
+
+local function release(e)
+	e.part.Parent = nil
+	e.part:SetAttribute("EnemyId", nil)
+	table.insert(pools[e.type], e.part)
+	e.part = nil
+end
+
+function EnemyService.spawn(typeName: string, hpMult: number)
+	local def = Config.ENEMIES[typeName]
+	nextId += 1
+	local part = acquire(typeName)
+	local pos, seg = Route.at(0)
+	part.Position = pos + Vector3.new(0, def.size.Y / 2, 0)
+	part:SetAttribute("EnemyId", nextId)
+	part.Parent = folder
+	local hp = def.hp * hpMult
+	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
+		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
+	table.insert(EnemyService.active, e)
+	return e
+end
+
+local function remove(index)
+	local list = EnemyService.active
+	local e = list[index]
+	list[index] = list[#list] -- swap-remove
+	list[#list] = nil
+	release(e)
+end
+
+function EnemyService.tick(dt: number)
+	local list, now = EnemyService.active, os.clock()
+	local i = 1
+	while i <= #list do
+		local e = list[i]
+		if e.dead then
+			remove(i)
+		else
+			local slow = if now < e.slowUntil then e.slowPct else 0
+			e.dist += e.def.speed * (1 - slow) * dt
+			if e.dist >= Route.length then
+				e.dead = true
+				if EnemyService.onLeak then EnemyService.onLeak(e) end
+				remove(i)
+			else
+				e.pos, e.seg = Route.at(e.dist, e.seg)
+				e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
+				i += 1
+			end
+		end
+	end
+end
+
+--- Single entry point for damage (armour, mark). Returns damage actually dealt.
+function EnemyService.damage(e, amount: number, ownerUserId: number?): number
+	if e.dead then return 0 end
+	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
+	amount = math.max(1, amount - e.def.armour)
+	e.hp -= amount
+	if e.hp <= 0 then
+		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
+		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId) end
+	end
+	return amount
+end
+
+function EnemyService.applySlow(e, pct: number, seconds: number)
+	if e.def.boss then pct *= (Config.TOWERS.frost_deep.bossSlowMult) end -- consistent control resistance
+	if pct >= e.slowPct or os.clock() >= e.slowUntil then e.slowPct = pct end
+	e.slowUntil = math.max(e.slowUntil, os.clock() + seconds)
+end
+
+function EnemyService.applyMark(e, bonus: number, seconds: number)
+	e.markBonus, e.markUntil = bonus, os.clock() + seconds
+end
+
+function EnemyService.clear()
+	for i = #EnemyService.active, 1, -1 do remove(i) end
+end
+
+function EnemyService.count(): number
+	local n = 0
+	for _, e in EnemyService.active do if not e.dead then n += 1 end end
+	return n
+end
+return EnemyService

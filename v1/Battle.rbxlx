@@ -1,0 +1,1104 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX00000001"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX00000002"><Properties><string name="Name">Lighting</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX00000008"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000007"><Properties><string name="Name">V1</string></Properties><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- ALL tuning lives here (server-side authority; clients read for presentation only).
+-- Every number is class 3 "provisional prototype tuning" unless noted. Core count 10 is OWNER-SET (provisional).
+local V = Vector3.new
+local C = {}
+
+C.CAMERA = {
+	thirdMinZoom = 8, thirdMaxZoom = 40,
+	tacticalOffset = V(0, 70, 34), tacticalFov = 60, thirdFov = 70,
+	blendSeconds = 0.4, followSharpness = 8, tapMaxMovePx = 10,
+}
+
+C.SCHED = { enemyHz = 20, towerHz = 8, hudHz = 5, maxCatchup = 3 }
+
+C.MATCH = {
+	cores = 10, prepSeconds = 18, waves = 10, draftWaves = { [3] = true, [6] = true, [9] = true },
+	maxTowers = 16, speeds = { 1, 1.5, 2 }, sellRefund = 0.7,
+	startCash = 400, waveClearBase = 60, waveClearPerWave = 10,
+	partyHpMult = { 1, 1.6, 2.2, 2.8 }, -- solo..4 players, not linear (§9.6), untested
+	requestMinInterval = 0.08, -- per-player remote rate limit (seconds)
+}
+
+C.ARENA = { half = 80 }
+C.GATE = V(60, 0, 68)
+C.SPAWN_POINT = V(-60, 0.5, 60)
+-- Fixed waypoints (no PathfindingService). Last point = base gate.
+C.ROUTE = { V(-70, 0, -60), V(40, 0, -60), V(40, 0, -10), V(-40, 0, -10), V(-40, 0, 40), V(60, 0, 40), V(60, 0, 68) }
+C.ROUTE_CLEARANCE = 8 -- min tower distance from route
+C.GRID = 4
+C.TOWER_SPACING = 7
+C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 5, 15), size = V(20, 10, 4) } }
+
+C.ENEMIES = {
+	Grunt  = { hp = 100,  speed = 10, armour = 0, bounty = 8,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
+	Runner = { hp = 55,   speed = 17, armour = 0, bounty = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
+	Brute  = { hp = 420,  speed = 7,  armour = 4, bounty = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	SiegeWarden = { hp = 4000, speed = 6, armour = 6, bounty = 250, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
+}
+
+-- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
+C.WAVES = {
+	{ { "Grunt", 6, 1.5 } },
+	{ { "Grunt", 8, 1.3 } },
+	{ { "Grunt", 8, 1.2 }, { "Runner", 4, 1.0 } },
+	{ { "Grunt", 10, 1.0 }, { "Runner", 6, 0.9 } },
+	{ { "Brute", 2, 3.0 }, { "Grunt", 10, 1.0 } },
+	{ { "Runner", 10, 0.7 }, { "Grunt", 10, 1.0 } },
+	{ { "Brute", 4, 2.5 }, { "Grunt", 12, 0.9 } },
+	{ { "Runner", 12, 0.6 }, { "Brute", 4, 2.5 }, { "Grunt", 10, 0.9 } },
+	{ { "Brute", 6, 2.2 }, { "Runner", 12, 0.6 }, { "Grunt", 14, 0.8 } },
+	{ { "SiegeWarden", 1, 2.0 }, { "Brute", 4, 2.5 }, { "Grunt", 16, 0.8 } },
+}
+
+C.TARGETING = { "First", "Last", "Strongest", "Weakest", "Closest" }
+
+-- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
+C.TOWERS = {
+	archer_marksman = { family = "Archer", name = "Marksman", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+		range = 36, damage = 30, cooldown = 1.4, highHpBonus = 1.6, highHpThreshold = 300, targeting = "Strongest",
+		visual = { size = V(4, 10, 4), color = Color3.fromRGB(139, 95, 60) }, beam = Color3.fromRGB(255, 230, 150) },
+	archer_rapid = { family = "Archer", name = "Rapid Volley", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+		range = 30, damage = 9, cooldown = 0.35, targeting = "First",
+		visual = { size = V(4, 8, 4), color = Color3.fromRGB(170, 120, 70) }, beam = Color3.fromRGB(255, 200, 90) },
+	siege_demolisher = { family = "Siege", name = "Demolisher", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+		range = 34, damage = 60, cooldown = 2.4, splashRadius = 6, targeting = "First",
+		visual = { size = V(8, 5, 8), color = Color3.fromRGB(95, 95, 105) }, beam = Color3.fromRGB(255, 120, 60) },
+	siege_cluster = { family = "Siege", name = "Cluster Shot", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+		range = 32, damage = 28, cooldown = 2.0, splashRadius = 11, targeting = "First",
+		visual = { size = V(8, 4, 8), color = Color3.fromRGB(120, 110, 95) }, beam = Color3.fromRGB(255, 160, 90) },
+	frost_deep = { family = "Frost", name = "Deep Freeze", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+		range = 28, damage = 6, cooldown = 1.0, slowPct = 0.45, slowSeconds = 2.5, bossSlowMult = 0.3, targeting = "First",
+		visual = { size = V(5, 9, 5), color = Color3.fromRGB(120, 200, 235) }, beam = Color3.fromRGB(150, 230, 255) },
+	frost_mark = { family = "Frost", name = "Frost Mark", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+		range = 30, damage = 4, cooldown = 1.0, slowPct = 0.2, slowSeconds = 2.0, bossSlowMult = 0.3,
+		markBonus = 0.2, markSeconds = 4, targeting = "First",
+		visual = { size = V(4, 7, 4), color = Color3.fromRGB(170, 190, 255) }, beam = Color3.fromRGB(190, 200, 255) },
+}
+C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
+
+return C
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local NAMES = { "Request", "State", "Fx" }
+local Net = {}
+function Net.get()
+	local folder = RS:FindFirstChild("V1Remotes")
+	if RunService:IsServer() and not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "V1Remotes"
+		for _, n in NAMES do
+			local r = Instance.new("RemoteEvent")
+			r.Name = n
+			r.Parent = folder
+		end
+		folder.Parent = RS
+	end
+	folder = folder or RS:WaitForChild("V1Remotes")
+	return { Request = folder:WaitForChild("Request"), State = folder:WaitForChild("State"), Fx = folder:WaitForChild("Fx") }
+end
+return Net
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">Placement</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Used by the client (preview colour) and the server (authority). Server result always wins.
+local Config = require(script.Parent.Config)
+local Route = require(script.Parent.Route)
+local Placement = {}
+
+function Placement.snap(v: number): number
+	return math.round(v / Config.GRID) * Config.GRID
+end
+
+--- towerPositions: array of Vector3. Returns ok, reason.
+function Placement.validate(x: number, z: number, towerPositions): (boolean, string?)
+	local lim = Config.ARENA.half - 6
+	if math.abs(x) > lim or math.abs(z) > lim then return false, "Out of bounds" end
+	local p = Vector3.new(x, 0, z)
+	if Route.distanceTo(p) < Config.ROUTE_CLEARANCE then return false, "Too close to the route" end
+	if (p - Config.GATE).Magnitude < 14 then return false, "Too close to the gate" end
+	for _, o in Config.OBSTACLES do
+		if math.abs(x - o.center.X) < o.size.X / 2 + 4 and math.abs(z - o.center.Z) < o.size.Z / 2 + 4 then
+			return false, "Blocked"
+		end
+	end
+	for _, t in towerPositions do
+		if (Vector3.new(t.X, 0, t.Z) - p).Magnitude < Config.TOWER_SPACING then return false, "Too close to another tower" end
+	end
+	return true, nil
+end
+
+return Placement
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">Route</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+local Config = require(script.Parent.Config)
+local pts = Config.ROUTE
+local cum = { 0 }
+for i = 2, #pts do cum[i] = cum[i - 1] + (pts[i] - pts[i - 1]).Magnitude end
+local Route = { length = cum[#pts], points = pts }
+
+--- Position at distance d along the route. `hint` = last segment index (distance only grows) for O(1).
+function Route.at(d: number, hint: number?): (Vector3, number)
+	d = math.clamp(d, 0, Route.length)
+	local i = hint or 1
+	while i < #pts - 1 and d > cum[i + 1] do i += 1 end
+	local a, b = pts[i], pts[i + 1]
+	return a:Lerp(b, (d - cum[i]) / (cum[i + 1] - cum[i])), i
+end
+
+--- Shortest XZ distance from a point to the route polyline.
+function Route.distanceTo(p: Vector3): number
+	local best = math.huge
+	local px, pz = p.X, p.Z
+	for i = 1, #pts - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local abx, abz = b.X - a.X, b.Z - a.Z
+		local t = math.clamp(((px - a.X) * abx + (pz - a.Z) * abz) / (abx * abx + abz * abz), 0, 1)
+		local dx, dz = px - (a.X + abx * t), pz - (a.Z + abz * t)
+		best = math.min(best, math.sqrt(dx * dx + dz * dz))
+	end
+	return best
+end
+
+return Route
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000010"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000F"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+local Config = require(game:GetService("ReplicatedStorage").V1.Config)
+local Arena = {}
+
+local function part(name, size, pos, color, parent, collide)
+	local p = Instance.new("Part")
+	p.Name, p.Size, p.Position, p.Color, p.Anchored = name, size, pos, color, true
+	p.CanCollide = collide ~= false
+	p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+function Arena.build(): Folder
+	local world = Instance.new("Folder")
+	world.Name = "V1Battle"
+	world.Parent = workspace
+	local h = Config.ARENA.half
+	part("Floor", Vector3.new(h * 2, 1, h * 2), Vector3.new(0, -0.5, 0), Color3.fromRGB(86, 120, 72), world)
+	-- visible route strips (non-colliding)
+	for i = 1, #Config.ROUTE - 1 do
+		local a, b = Config.ROUTE[i], Config.ROUTE[i + 1]
+		local len = (b - a).Magnitude
+		local p = part("Path" .. i, Vector3.new(6, 0.2, len + 6), (a + b) / 2 + Vector3.new(0, 0.1, 0), Color3.fromRGB(150, 125, 90), world, false)
+		p.CFrame = CFrame.lookAt(p.Position, Vector3.new(b.X, 0.1, b.Z))
+	end
+	local gate = part("Gate", Vector3.new(14, 12, 3), Config.GATE + Vector3.new(0, 6, 3), Color3.fromRGB(200, 170, 70), world)
+	gate:SetAttribute("IsGate", true)
+	for i, o in Config.OBSTACLES do part("Rock" .. i, o.size, o.center, Color3.fromRGB(120, 110, 100), world) end
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Size, spawn.Position, spawn.Anchored, spawn.Neutral, spawn.Duration = Vector3.new(8, 1, 8), Config.SPAWN_POINT, true, true, 0
+	spawn.Parent = world
+	Instance.new("Folder", world).Name = "Towers"
+	Instance.new("Folder", world).Name = "Enemies"
+	return world
+end
+return Arena
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">EnemyService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Enemies: pooled parts, fixed-route movement at 20 Hz from the central scheduler, status by timestamp.
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Route = require(RS.V1.Route)
+
+local EnemyService = { active = {}, onKill = nil, onLeak = nil }
+local pools, nextId, folder = {}, 0, nil
+
+function EnemyService.init(enemiesFolder) folder = enemiesFolder end
+
+local function acquire(typeName)
+	local pool = pools[typeName]
+	if not pool then pool = {}; pools[typeName] = pool end
+	local p = table.remove(pool)
+	if not p then
+		local def = Config.ENEMIES[typeName]
+		p = Instance.new("Part")
+		p.Name, p.Size, p.Color, p.Anchored = typeName, def.size, def.color, true
+		p.CanCollide, p.CanTouch = false, false
+	end
+	return p
+end
+
+local function release(e)
+	e.part.Parent = nil
+	e.part:SetAttribute("EnemyId", nil)
+	table.insert(pools[e.type], e.part)
+	e.part = nil
+end
+
+function EnemyService.spawn(typeName: string, hpMult: number)
+	local def = Config.ENEMIES[typeName]
+	nextId += 1
+	local part = acquire(typeName)
+	local pos, seg = Route.at(0)
+	part.Position = pos + Vector3.new(0, def.size.Y / 2, 0)
+	part:SetAttribute("EnemyId", nextId)
+	part.Parent = folder
+	local hp = def.hp * hpMult
+	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
+		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
+	table.insert(EnemyService.active, e)
+	return e
+end
+
+local function remove(index)
+	local list = EnemyService.active
+	local e = list[index]
+	list[index] = list[#list] -- swap-remove
+	list[#list] = nil
+	release(e)
+end
+
+function EnemyService.tick(dt: number)
+	local list, now = EnemyService.active, os.clock()
+	local i = 1
+	while i <= #list do
+		local e = list[i]
+		if e.dead then
+			remove(i)
+		else
+			local slow = if now < e.slowUntil then e.slowPct else 0
+			e.dist += e.def.speed * (1 - slow) * dt
+			if e.dist >= Route.length then
+				e.dead = true
+				if EnemyService.onLeak then EnemyService.onLeak(e) end
+				remove(i)
+			else
+				e.pos, e.seg = Route.at(e.dist, e.seg)
+				e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
+				i += 1
+			end
+		end
+	end
+end
+
+--- Single entry point for damage (armour, mark). Returns damage actually dealt.
+function EnemyService.damage(e, amount: number, ownerUserId: number?): number
+	if e.dead then return 0 end
+	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
+	amount = math.max(1, amount - e.def.armour)
+	e.hp -= amount
+	if e.hp <= 0 then
+		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
+		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId) end
+	end
+	return amount
+end
+
+function EnemyService.applySlow(e, pct: number, seconds: number)
+	if e.def.boss then pct *= (Config.TOWERS.frost_deep.bossSlowMult) end -- consistent control resistance
+	if pct >= e.slowPct or os.clock() >= e.slowUntil then e.slowPct = pct end
+	e.slowUntil = math.max(e.slowUntil, os.clock() + seconds)
+end
+
+function EnemyService.applyMark(e, bonus: number, seconds: number)
+	e.markBonus, e.markUntil = bonus, os.clock() + seconds
+end
+
+function EnemyService.clear()
+	for i = #EnemyService.active, 1, -1 do remove(i) end
+end
+
+function EnemyService.count(): number
+	local n = 0
+	for _, e in EnemyService.active do if not e.dead then n += 1 end end
+	return n
+end
+return EnemyService
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000B"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+local RS = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local Config = require(RS.V1.Config)
+local Net = require(RS.V1.Net)
+local Arena = require(script.Parent.Arena)
+local Scheduler = require(script.Parent.Scheduler)
+local EnemyService = require(script.Parent.EnemyService)
+local TowerService = require(script.Parent.TowerService)
+local Match = require(script.Parent.MatchService)
+
+local remotes = Net.get()
+local world = Arena.build()
+EnemyService.init(world.Enemies)
+TowerService.init(world.Towers, remotes.Fx)
+Match.init(remotes)
+
+-- Per-player rate limit on every client request (§19: validate everything).
+local last = {}
+remotes.Request.OnServerEvent:Connect(function(player, payload)
+	local now = os.clock()
+	if now - (last[player] or 0) < Config.MATCH.requestMinInterval then return end
+	last[player] = now
+	Match.request(player, payload)
+end)
+Players.PlayerRemoving:Connect(function(p) last[p] = nil end)
+
+Scheduler.add("enemies", Config.SCHED.enemyHz, EnemyService.tick)
+Scheduler.add("match", Config.SCHED.enemyHz, Match.tick)
+Scheduler.add("towers", Config.SCHED.towerHz, TowerService.tick)
+Scheduler.add("hud", Config.SCHED.hudHz, Match.broadcast)
+Scheduler.start()
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">MatchService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Match state machine + pooled cash + core ledger. Server owns everything; clients only send requests.
+-- Lobby -> Preparation -> WaveActive -> (WaveComplete) -> [Draft: milestone 5] -> Preparation ... -> Victory | Defeat
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local EnemyService = require(script.Parent.EnemyService)
+local TowerService = require(script.Parent.TowerService)
+
+local M = Config.MATCH
+local Match = {}
+local s = {}
+local remotes
+
+local function newState()
+	s = { phase = "Lobby", wave = 0, cash = M.startCash, cores = M.cores, coresLost = 0, speed = 1, phaseEnd = 0,
+		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "" }
+end
+
+local function stat(uid)
+	local t = s.stats[uid]
+	if not t then t = { kills = 0, cashEarned = 0, towersBuilt = 0 }; s.stats[uid] = t end
+	return t
+end
+
+local function spend(amount) -- economy authority
+	if s.cash < amount then return false end
+	s.cash -= amount
+	return true
+end
+
+local function buildQueue(wave)
+	local q = {}
+	for _, g in Config.WAVES[wave] do
+		for i = 1, g[2] do table.insert(q, { type = g[1], gap = g[3] }) end
+	end
+	return q
+end
+
+local function enterPrep()
+	s.phase = "Preparation"
+	s.phaseEnd = os.clock() + M.prepSeconds / s.speed -- wave speed affects prep duration only
+end
+
+local function startWave()
+	s.phase = "WaveActive"
+	s.queue = buildQueue(s.wave)
+	s.nextSpawn = os.clock() + 1
+end
+
+local function end_(phase, reason)
+	s.phase, s.reason = phase, reason or ""
+end
+
+local function onKill(e, uid)
+	local bounty = e.def.bounty
+	s.cash += bounty
+	if uid then
+		local st = stat(uid)
+		st.kills += 1
+		st.cashEarned += bounty
+	end
+end
+
+local function onLeak(e)
+	-- Milestone 5 replaces this with Core Recovery (steal -> carry -> recover/lose).
+	s.cores = math.max(0, s.cores - 1)
+	s.coresLost += 1
+	if s.cores <= 0 and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+end
+
+local function snapshot()
+	local now = os.clock()
+	return {
+		phase = s.phase, wave = s.wave, waves = M.waves, cash = s.cash, cores = s.cores, maxCores = M.cores,
+		speed = s.speed, timeLeft = if s.phase == "Preparation" then math.max(0, s.phaseEnd - now) else 0,
+		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers,
+		maxTowers = M.maxTowers, reason = s.reason, stats = s.stats,
+	}
+end
+
+local function reset()
+	EnemyService.clear()
+	TowerService.clear()
+	newState()
+end
+
+function Match.init(r)
+	remotes = r
+	newState()
+	EnemyService.onKill, EnemyService.onLeak = onKill, onLeak
+	local function claimHost()
+		if not s.hostId or not Players:GetPlayerByUserId(s.hostId) then
+			local first = Players:GetPlayers()[1]
+			s.hostId = first and first.UserId or nil
+		end
+	end
+	Players.PlayerAdded:Connect(claimHost)
+	Players.PlayerRemoving:Connect(function(p)
+		if p.UserId == s.hostId and s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
+			end_("Defeat", "Host left") -- no host migration in V1
+		end
+	end)
+	claimHost()
+end
+
+function Match.tick(dt)
+	local now = os.clock()
+	if s.phase == "Preparation" then
+		if now >= s.phaseEnd then startWave() end
+	elseif s.phase == "WaveActive" then
+		if #s.queue > 0 and now >= s.nextSpawn then
+			local item = table.remove(s.queue, 1)
+			EnemyService.spawn(item.type, s.hpMult)
+			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
+		elseif #s.queue == 0 and EnemyService.count() == 0 then
+			s.cash += M.waveClearBase + M.waveClearPerWave * s.wave
+			if s.wave >= M.waves then
+				end_("Victory", "")
+			else
+				s.wave += 1
+				enterPrep() -- Draft sub-phase (waves 3/6/9) inserted here in milestone 5
+			end
+		end
+	end
+end
+
+function Match.broadcast()
+	remotes.State:FireAllClients(snapshot())
+end
+
+local function isHost(p) return p.UserId == s.hostId end
+
+local function towerOwnerOrHost(p, id)
+	for _, t in TowerService.towers do
+		if t.id == id then return t.ownerUserId == p.UserId or isHost(p) end
+	end
+	return false
+end
+
+local function reply(p, ok, msg)
+	if not ok and msg then remotes.Fx:FireClient(p, "toast", msg) end
+end
+
+--- p: Player, d: untrusted payload table
+function Match.request(p, d)
+	if type(d) ~= "table" or type(d.type) ~= "string" then return end
+	local t = d.type
+	local building = s.phase == "Preparation" or s.phase == "WaveActive"
+	if t == "start" then
+		if isHost(p) and s.phase == "Lobby" then
+			s.wave = 1
+			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+			enterPrep()
+		end
+	elseif t == "nextWave" then
+		if isHost(p) and s.phase == "Preparation" then startWave() end
+	elseif t == "setSpeed" then
+		if isHost(p) and s.phase == "WaveActive" and table.find(M.speeds, d.speed) then s.speed = d.speed end
+	elseif t == "place" and building then
+		if type(d.id) == "string" then
+			local ok, why = TowerService.place(p.UserId, d.id, d.x, d.z, spend)
+			if ok then stat(p.UserId).towersBuilt += 1 end
+			reply(p, ok, why)
+		end
+	elseif t == "upgrade" and building and type(d.id) == "number" then
+		reply(p, TowerService.upgrade(p.UserId, d.id, spend))
+	elseif t == "sell" and building and type(d.id) == "number" then
+		if towerOwnerOrHost(p, d.id) then
+			TowerService.sell(d.id, function(v) s.cash += v end)
+		end
+	elseif t == "target" and building and type(d.id) == "number" and type(d.mode) == "string" then
+		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
+	elseif t == "restart" then
+		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
+	end
+end
+return Match
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Scheduler</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
+local RunService = game:GetService("RunService")
+local Config = require(game:GetService("ReplicatedStorage").V1.Config)
+local Scheduler = {}
+local tasks = {}
+
+function Scheduler.add(name: string, hz: number, fn: (dt: number) -> ())
+	table.insert(tasks, { name = name, dt = 1 / hz, acc = 0, fn = fn })
+end
+
+function Scheduler.start()
+	RunService.Heartbeat:Connect(function(frame)
+		for _, t in tasks do
+			t.acc = math.min(t.acc + frame, t.dt * Config.SCHED.maxCatchup) -- drop backlog beyond N steps
+			while t.acc >= t.dt do
+				t.acc -= t.dt
+				t.fn(t.dt)
+			end
+		end
+	end)
+end
+return Scheduler
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Placement = require(RS.V1.Placement)
+local EnemyService = require(script.Parent.EnemyService)
+
+local TowerService = { towers = {}, fx = nil }
+local folder, nextId = nil, 0
+
+function TowerService.init(towersFolder, fxRemote)
+	folder, TowerService.fx = towersFolder, fxRemote
+end
+
+local function positions()
+	local out = {}
+	for _, t in TowerService.towers do table.insert(out, t.pos) end
+	return out
+end
+
+local function stat(t, key)
+	local mult = 1
+	if key == "damage" then mult = Config.UPGRADE.damageMult ^ (t.level - 1)
+	elseif key == "range" then mult = Config.UPGRADE.rangeMult ^ (t.level - 1) end
+	return t.def[key] * mult
+end
+
+local function build(t)
+	local v = t.def.visual
+	local m = Instance.new("Model")
+	m.Name = t.def.name
+	local base = Instance.new("Part")
+	base.Name, base.Size, base.Color, base.Anchored = "Base", v.size, v.color, true
+	base.Position = t.pos + Vector3.new(0, v.size.Y / 2, 0)
+	base.Parent = m
+	local head = Instance.new("Part")
+	head.Name, head.Size, head.Color, head.Anchored = "Head", Vector3.new(v.size.X * 0.7, 1.5, v.size.Z * 0.7), t.def.beam, true
+	head.Material = Enum.Material.Neon
+	head.Position = base.Position + Vector3.new(0, v.size.Y / 2 + 0.75, 0)
+	head.Parent = m
+	m.PrimaryPart = base
+	m:SetAttribute("IsTower", true)
+	m:SetAttribute("TowerId", t.id)
+	m:SetAttribute("DisplayName", t.def.name)
+	m:SetAttribute("OwnerUserId", t.ownerUserId)
+	m.Parent = folder
+	t.model = m
+end
+
+local function sync(t)
+	local m = t.model
+	m:SetAttribute("Level", t.level)
+	m:SetAttribute("Range", math.round(stat(t, "range")))
+	m:SetAttribute("Damage", math.round(stat(t, "damage")))
+	m:SetAttribute("Targeting", t.targeting)
+	m:SetAttribute("UpgradeCost", t.def.upgradeCost[t.level] or 0)
+	m:SetAttribute("SellValue", math.floor(t.spent * Config.MATCH.sellRefund))
+end
+
+--- Returns ok, reasonOrNil. `spend(amount)->bool` is the economy hook.
+function TowerService.place(userId: number, defId: string, x: number, z: number, spend)
+	local def = Config.TOWERS[defId]
+	if not def then return false, "Unknown tower" end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" or x ~= x or z ~= z then return false, "Bad position" end
+	x, z = Placement.snap(x), Placement.snap(z)
+	if #TowerService.towers >= Config.MATCH.maxTowers then return false, "Tower limit reached" end
+	local ok, why = Placement.validate(x, z, positions())
+	if not ok then return false, why end
+	if not spend(def.cost) then return false, "Not enough cash" end
+	nextId += 1
+	local t = { id = nextId, defId = defId, def = def, pos = Vector3.new(x, 0, z), level = 1, ownerUserId = userId,
+		targeting = def.targeting or "First", nextShot = 0, spent = def.cost }
+	build(t)
+	sync(t)
+	table.insert(TowerService.towers, t)
+	return true, nil
+end
+
+local function find(id)
+	for i, t in TowerService.towers do if t.id == id then return t, i end end
+end
+
+function TowerService.upgrade(userId: number, id: number, spend)
+	local t = find(id)
+	if not t then return false, "No tower" end
+	if t.level >= Config.UPGRADE.maxLevel then return false, "Max level" end
+	local cost = t.def.upgradeCost[t.level]
+	if not spend(cost) then return false, "Not enough cash" end
+	t.level += 1
+	t.spent += cost
+	sync(t)
+	return true, nil
+end
+
+function TowerService.sell(id: number, refund)
+	local t, i = find(id)
+	if not t then return false, "No tower" end
+	refund(math.floor(t.spent * Config.MATCH.sellRefund))
+	t.model:Destroy()
+	table.remove(TowerService.towers, i)
+	return true, nil
+end
+
+function TowerService.setTargeting(id: number, mode: string)
+	local t = find(id)
+	if not t or not table.find(Config.TARGETING, mode) then return false end
+	t.targeting = mode
+	sync(t)
+	return true
+end
+
+local function pick(t, range)
+	local best, bestScore
+	for _, e in EnemyService.active do
+		if not e.dead then
+			local d = (e.pos - t.pos).Magnitude
+			if d <= range then
+				local score
+				local m = t.targeting
+				if m == "First" then score = e.dist
+				elseif m == "Last" then score = -e.dist
+				elseif m == "Strongest" then score = e.hp
+				elseif m == "Weakest" then score = -e.hp
+				else score = -d end
+				if not bestScore or score > bestScore then best, bestScore = e, score end
+			end
+		end
+	end
+	return best
+end
+
+local function origin(t)
+	return t.model.Head.Position
+end
+
+local function fire(t, target, now)
+	local def = t.def
+	local dmg = stat(t, "damage")
+	local uid = t.ownerUserId
+	if def.behaviour == "SingleTarget" then
+		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus end
+		EnemyService.damage(target, dmg, uid)
+	elseif def.behaviour == "Splash" then
+		local c = target.pos
+		for _, e in EnemyService.active do
+			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid) end
+		end
+	elseif def.behaviour == "Control" then
+		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
+		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
+		EnemyService.damage(target, dmg, uid)
+	end
+	t.nextShot = now + def.cooldown
+	-- presentation only: clients draw the beam
+	TowerService.fx:FireAllClients("shot", origin(t), target.pos + Vector3.new(0, target.def.size.Y / 2, 0), def.beam, def.splashRadius or 0)
+end
+
+function TowerService.tick(dt: number)
+	local now = os.clock()
+	for _, t in TowerService.towers do
+		if now >= t.nextShot then
+			local target = pick(t, stat(t, "range"))
+			if target then fire(t, target, now) end
+		end
+	end
+end
+
+function TowerService.clear()
+	for _, t in TowerService.towers do t.model:Destroy() end
+	table.clear(TowerService.towers)
+end
+return TowerService
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000016"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000015"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("V1"):WaitForChild("Config"))
+local C = Config.CAMERA
+
+local CameraController = {}
+type Mode = "Third" | "ToTactical" | "Tactical" | "ToThird"
+local mode: Mode = "Third"
+local blend = 0
+local from: CFrame = CFrame.new()
+local focus = Vector3.zero
+local started = false
+
+local function root(): BasePart?
+	local ch = Players.LocalPlayer.Character
+	return ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function tacticalCF(f: Vector3): CFrame
+	return CFrame.lookAt(f + C.tacticalOffset, f)
+end
+
+local function thirdPose(f: Vector3): CFrame
+	return CFrame.lookAt(f + Vector3.new(0, 10, 18), f + Vector3.new(0, 2, 0))
+end
+
+function CameraController.isTactical(): boolean
+	return mode == "Tactical" or mode == "ToTactical"
+end
+
+function CameraController.toggle()
+	local cam = workspace.CurrentCamera
+	if mode == "Third" then
+		from, blend, mode = cam.CFrame, 0, "ToTactical"
+		cam.CameraType = Enum.CameraType.Scriptable
+	elseif mode == "Tactical" then
+		from, blend, mode = cam.CFrame, 0, "ToThird"
+	elseif mode == "ToTactical" then
+		from, blend, mode = cam.CFrame, 0, "ToThird"
+	elseif mode == "ToThird" then
+		from, blend, mode = cam.CFrame, 0, "ToTactical"
+	end
+end
+
+function CameraController.start()
+	if started then return end
+	started = true
+	local player = Players.LocalPlayer
+	player.CameraMinZoomDistance = C.thirdMinZoom
+	player.CameraMaxZoomDistance = C.thirdMaxZoom
+	RunService:BindToRenderStep("V1Camera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		local cam = workspace.CurrentCamera
+		if mode == "Third" then
+			cam.FieldOfView += (C.thirdFov - cam.FieldOfView) * math.min(1, dt * 6)
+			return
+		end
+		local r = root()
+		local target = r and r.Position or focus
+		focus = focus:Lerp(target, 1 - math.exp(-C.followSharpness * dt)) -- smooth follow
+		if mode == "Tactical" then
+			cam.CFrame = tacticalCF(focus)
+			cam.FieldOfView = C.tacticalFov
+			return
+		end
+		blend = math.min(1, blend + dt / C.blendSeconds)
+		local a = blend * blend * (3 - 2 * blend) -- smoothstep
+		local goal = if mode == "ToTactical" then tacticalCF(focus) else thirdPose(focus)
+		cam.CFrame = from:Lerp(goal, a)
+		cam.FieldOfView = (if mode == "ToTactical" then C.thirdFov else C.tacticalFov) * (1 - a)
+			+ (if mode == "ToTactical" then C.tacticalFov else C.thirdFov) * a
+		if blend >= 1 then
+			if mode == "ToTactical" then
+				mode = "Tactical"
+			else
+				mode = "Third"
+				cam.CameraType = Enum.CameraType.Custom -- hand back to default controller
+			end
+		end
+	end)
+end
+
+return CameraController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+
+local Hud = {}
+local BG, FG = Color3.fromRGB(28, 36, 54), Color3.new(1, 1, 1)
+local ORDER = { "archer_marksman", "archer_rapid", "siege_demolisher", "siege_cluster", "frost_deep", "frost_mark" }
+
+local function corner(o) Instance.new("UICorner").Parent = o end
+local function label(parent, text, size, pos)
+	local l = Instance.new("TextLabel")
+	l.Size, l.Position, l.Text, l.BackgroundColor3, l.TextColor3 = size, pos, text, BG, FG
+	l.TextScaled, l.Font = true, Enum.Font.GothamBold
+	l.Parent = parent
+	corner(l)
+	return l
+end
+local function button(parent, text, size, pos, cb)
+	local b = Instance.new("TextButton")
+	b.Size, b.Position, b.Text, b.BackgroundColor3, b.TextColor3 = size, pos, text, BG, FG
+	b.TextScaled, b.Font = true, Enum.Font.GothamBold
+	b.Parent = parent
+	corner(b)
+	b.Activated:Connect(cb)
+	return b
+end
+
+--- cb: onBuild(defId|nil), onHost(action), onSpeed(), onUpgrade(), onSell(), onTarget(), onCamera()
+function Hud.new(cb)
+	local g = Instance.new("ScreenGui")
+	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "MatchHudGui", false, true, 1
+	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local self = { gui = g, last = nil, selected = nil, buttons = {} }
+
+	local top = Instance.new("Frame")
+	top.Size, top.Position, top.AnchorPoint, top.BackgroundTransparency = UDim2.fromOffset(560, 44), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), 1
+	top.Parent = g
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection, layout.Padding = Enum.FillDirection.Horizontal, UDim.new(0, 6)
+	layout.Parent = top
+	self.cores = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
+	self.cash = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
+	self.wave = label(top, "", UDim2.fromOffset(150, 44), UDim2.new())
+	self.timer = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
+
+	-- build bar, bottom centre, 56 px tall buttons (>= 44 px touch target)
+	local bar = Instance.new("Frame")
+	bar.Size, bar.Position, bar.AnchorPoint, bar.BackgroundTransparency = UDim2.fromOffset(6 * 104, 60), UDim2.new(0.5, 0, 1, -8), Vector2.new(0.5, 1), 1
+	bar.Parent = g
+	for i, id in ORDER do
+		local def = Config.TOWERS[id]
+		local b = button(bar, `{def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
+		b.TextSize = 14
+		self.buttons[id] = b
+	end
+
+	self.host = button(g, "Start Match", UDim2.fromOffset(150, 52), UDim2.new(1, -12, 1, -80), function() cb.onHost() end)
+	self.host.AnchorPoint = Vector2.new(1, 1)
+	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138), function() cb.onSpeed() end)
+	self.speed.AnchorPoint = Vector2.new(1, 1)
+	self.cam = button(g, "Tactical (Tab)", UDim2.fromOffset(150, 44), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
+	self.cam.AnchorPoint = Vector2.new(1, 0)
+
+	local panel = Instance.new("Frame")
+	panel.Size, panel.Position, panel.AnchorPoint, panel.BackgroundColor3 = UDim2.fromOffset(200, 230), UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5), BG
+	panel.Visible = false
+	panel.Parent = g
+	corner(panel)
+	self.panel = panel
+	self.pInfo = label(panel, "", UDim2.new(1, -12, 0, 86), UDim2.fromOffset(6, 6))
+	self.pInfo.TextSize, self.pInfo.TextScaled = 15, false
+	self.pInfo.TextWrapped = true
+	self.pUp = button(panel, "Upgrade", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 96), function() cb.onUpgrade() end)
+	self.pTarget = button(panel, "Target", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 144), function() cb.onTarget() end)
+	self.pSell = button(panel, "Sell", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 192), function() cb.onSell() end)
+
+	self.toastL = label(g, "", UDim2.fromOffset(300, 36), UDim2.new(0.5, 0, 0, 64))
+	self.toastL.AnchorPoint, self.toastL.Visible = Vector2.new(0.5, 0), false
+	self.cb = cb
+	return setmetatable(self, { __index = Hud })
+end
+
+function Hud:toast(text: string)
+	self.toastL.Text, self.toastL.Visible = text, true
+	local stamp = os.clock()
+	self.toastStamp = stamp
+	task.delay(2, function() if self.toastStamp == stamp then self.toastL.Visible = false end end)
+end
+
+function Hud:setPlacing(defId)
+	for id, b in self.buttons do b.BackgroundColor3 = if id == defId then Color3.fromRGB(70, 110, 60) else BG end
+end
+
+function Hud:setCameraText(tactical: boolean)
+	self.cam.Text = if tactical then "Third person (Tab)" else "Tactical (Tab)"
+end
+
+function Hud:select(model)
+	self.selected = model
+	self:refreshPanel()
+end
+
+function Hud:refreshPanel()
+	local m = self.selected
+	if not m or not m.Parent then self.panel.Visible = false; self.selected = nil; return end
+	self.panel.Visible = true
+	local lvl = m:GetAttribute("Level")
+	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}\nDmg {m:GetAttribute("Damage")}  Range {m:GetAttribute("Range")}`
+	local cost = m:GetAttribute("UpgradeCost")
+	self.pUp.Text = if cost > 0 then `Upgrade ({cost})` else "Max level"
+	self.pTarget.Text = `Target: {m:GetAttribute("Targeting")}`
+	self.pSell.Text = `Sell (+{m:GetAttribute("SellValue")})`
+end
+
+function Hud:setState(st)
+	self.last = st
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
+	self.cash.Text = `Cash {st.cash}`
+	self.wave.Text = if st.wave > 0 then `Wave {st.wave}/{st.waves}` else "Lobby"
+	local isHost = st.hostId == Players.LocalPlayer.UserId
+	local p = st.phase
+	self.timer.Text = if p == "Preparation" then `Prep {math.ceil(st.timeLeft)}s`
+		elseif p == "WaveActive" then `Enemies {st.enemies}` else p
+	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation" or p == "Victory" or p == "Defeat")
+	self.host.Text = if p == "Lobby" then "Start Match" elseif p == "Preparation" then "Start Wave" else "Restart"
+	self.speed.Visible = isHost and p == "WaveActive"
+	self.speed.Text = `Speed {st.speed}x`
+	self:refreshPanel()
+	if p == "Victory" or p == "Defeat" then
+		self.toastL.Text = if p == "Victory" then "VICTORY" else `DEFEAT: {st.reason}`
+		self.toastL.Visible = true
+		self.toastStamp = nil
+	end
+end
+return Hud
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000013"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
+-- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+local Debris = game:GetService("Debris")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+local Net = require(RS.V1.Net)
+local Placement = require(RS.V1.Placement)
+local CameraController = require(script.Parent:WaitForChild("CameraController"))
+local Hud = require(script.Parent:WaitForChild("Hud"))
+
+local remotes = Net.get()
+local player = Players.LocalPlayer
+CameraController.start()
+
+local placing: string? = nil
+local selected: Model? = nil
+local ghostCell: Vector3? = nil
+local battle = workspace:WaitForChild("V1Battle")
+
+local function send(t) remotes.Request:FireServer(t) end
+local hud
+local function setPlacing(id)
+	placing = if id == placing then nil else id
+	hud:setPlacing(placing)
+	if placing then selected = nil; hud:select(nil) end
+end
+
+local function cycle(list, cur)
+	return list[(table.find(list, cur) or 0) % #list + 1]
+end
+
+hud = Hud.new({
+	onBuild = setPlacing,
+	onHost = function()
+		local p = hud.last and hud.last.phase
+		send({ type = if p == "Lobby" then "start" elseif p == "Preparation" then "nextWave" else "restart" })
+	end,
+	onSpeed = function() send({ type = "setSpeed", speed = cycle(Config.MATCH.speeds, hud.last.speed) }) end,
+	onUpgrade = function() if selected then send({ type = "upgrade", id = selected:GetAttribute("TowerId") }) end end,
+	onSell = function() if selected then send({ type = "sell", id = selected:GetAttribute("TowerId") }) end end,
+	onTarget = function()
+		if selected then send({ type = "target", id = selected:GetAttribute("TowerId"), mode = cycle(Config.TARGETING, selected:GetAttribute("Targeting")) }) end
+	end,
+	onCamera = function() CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end,
+})
+remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
+
+ContextActionService:BindAction("V1ToggleCamera", function(_, state)
+	if state == Enum.UserInputState.Begin then CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end
+	return Enum.ContextActionResult.Sink
+end, false, Enum.KeyCode.Tab, Enum.KeyCode.ButtonY)
+ContextActionService:BindAction("V1Cancel", function(_, state)
+	if state == Enum.UserInputState.Begin then setPlacing(placing) ; selected = nil; hud:select(nil) end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
+
+-- Ghost + range ring (presentation)
+local ghost = Instance.new("Part")
+ghost.Anchored, ghost.CanCollide, ghost.CanQuery, ghost.CanTouch, ghost.Transparency = true, false, false, false, 0.5
+ghost.Size = Vector3.new(6, 6, 6)
+local ring = Instance.new("Part")
+ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch = true, false, false, false
+ring.Shape, ring.Material, ring.Transparency = Enum.PartType.Cylinder, Enum.Material.Neon, 0.8
+
+local function showRing(pos: Vector3, range: number, color: Color3)
+	ring.Size = Vector3.new(0.2, range * 2, range * 2)
+	ring.Color = color
+	ring.CFrame = CFrame.new(pos.X, 0.15, pos.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = workspace
+end
+
+local function towerPositions()
+	local out = {}
+	for _, m in battle.Towers:GetChildren() do if m.PrimaryPart then table.insert(out, m.PrimaryPart.Position) end end
+	return out
+end
+
+local function floorPoint(x: number, y: number): Vector3?
+	local ray = workspace.CurrentCamera:ViewportPointToRay(x, y)
+	if ray.Direction.Y >= -1e-3 then return nil end
+	return ray.Origin + ray.Direction * (-ray.Origin.Y / ray.Direction.Y)
+end
+
+local function moveGhost(x: number, y: number)
+	local p = floorPoint(x, y)
+	if not p then return end
+	ghostCell = Vector3.new(Placement.snap(p.X), 0, Placement.snap(p.Z))
+end
+
+RunService.RenderStepped:Connect(function()
+	if placing then
+		if UIS.MouseEnabled and not UIS.TouchEnabled then
+			local m = UIS:GetMouseLocation()
+			moveGhost(m.X, m.Y)
+		end
+		if ghostCell then
+			local def = Config.TOWERS[placing]
+			local ok = Placement.validate(ghostCell.X, ghostCell.Z, towerPositions())
+			local col = if ok then Color3.fromRGB(90, 220, 110) else Color3.fromRGB(230, 80, 80)
+			ghost.Color, ghost.Size = col, def.visual.size
+			ghost.Position = ghostCell + Vector3.new(0, def.visual.size.Y / 2, 0)
+			ghost.Parent = workspace
+			showRing(ghostCell, def.range, col)
+		end
+	else
+		ghost.Parent = nil
+		if selected and selected.Parent then
+			showRing(selected.PrimaryPart.Position, selected:GetAttribute("Range"), Color3.fromRGB(255, 220, 90))
+		else
+			ring.Parent = nil
+		end
+	end
+end)
+
+-- Tap handling
+local downPos: Vector2? = nil
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		downPos = Vector2.new(input.Position.X, input.Position.Y)
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if not downPos then return end
+	local d = (Vector2.new(input.Position.X, input.Position.Y) - downPos).Magnitude
+	downPos = nil
+	if d > Config.CAMERA.tapMaxMovePx then return end
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+	if placing then
+		local before = ghostCell
+		moveGhost(input.Position.X, input.Position.Y)
+		-- touch: first tap previews, second tap on the same cell confirms. Mouse: click confirms the hovered cell.
+		if ghostCell and (UIS.MouseEnabled and not UIS.TouchEnabled or before == ghostCell) then
+			send({ type = "place", id = placing, x = ghostCell.X, z = ghostCell.Z })
+		end
+		return
+	end
+	local ray = workspace.CurrentCamera:ViewportPointToRay(input.Position.X, input.Position.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600)
+	local m = hit and hit.Instance:FindFirstAncestorOfClass("Model")
+	selected = if m and m:GetAttribute("IsTower") then m else nil
+	hud:select(selected)
+end)
+
+-- Server effects (presentation only)
+remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
+	if kind == "toast" then hud:toast(a); return end
+	if kind ~= "shot" then return end
+	local len = (b - a).Magnitude
+	local beam = Instance.new("Part")
+	beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CanTouch = true, false, false, false
+	beam.Material, beam.Color, beam.Size = Enum.Material.Neon, color, Vector3.new(0.3, 0.3, len)
+	beam.CFrame = CFrame.lookAt(a, b) * CFrame.new(0, 0, -len / 2)
+	beam.Parent = workspace
+	Debris:AddItem(beam, 0.1)
+	if radius and radius > 0 then
+		local blast = Instance.new("Part")
+		blast.Anchored, blast.CanCollide, blast.CanQuery, blast.CanTouch = true, false, false, false
+		blast.Shape, blast.Material, blast.Color, blast.Transparency = Enum.PartType.Ball, Enum.Material.Neon, color, 0.5
+		blast.Size, blast.Position = Vector3.one * radius * 2, b
+		blast.Parent = workspace
+		Debris:AddItem(blast, 0.15)
+	end
+end)
+]]></ProtectedString></Properties></Item></Item></Item></Item></roblox>

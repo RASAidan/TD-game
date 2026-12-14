@@ -1,4 +1,4 @@
-"""Builds CameraTest.rbxlx from v1/src. Run from v1/: python tools/build_place.py
+"""Builds Battle.rbxlx from v1/src. Run from v1/: python tools/build_place.py
 Layout: ReplicatedStorage/V1 <- shared; ServerScriptService/V1Server <- server; StarterPlayerScripts/V1Client <- client."""
 import pathlib
 from xml.sax.saxutils import escape
@@ -29,6 +29,6 @@ xml = ('<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http:
        + item("ServerScriptService", "ServerScriptService", folder(root/"src"/"server", "V1Server"))
        + item("StarterPlayer", "StarterPlayer", item("StarterPlayerScripts", "StarterPlayerScripts", folder(root/"src"/"client", "V1Client")))
        + "</roblox>")
-out = root / "CameraTest.rbxlx"
+out = root / "Battle.rbxlx"
 out.write_text(xml, encoding="utf-8")
 print(f"Wrote {out} ({len(xml)//1024} KB)")
