@@ -10,6 +10,9 @@ C.CAMERA = {
 	blendSeconds = 0.4, followSharpness = 8, tapMaxMovePx = 10,
 }
 
+-- Roblox needs uploaded asset ids (rbxassetid://...). Upload v1/assets/logo.webp as a Decal/Image, paste id here.
+C.ASSETS = { logo = "" }
+
 C.SCHED = { enemyHz = 20, towerHz = 8, hudHz = 5, maxCatchup = 3 }
 
 C.MATCH = {

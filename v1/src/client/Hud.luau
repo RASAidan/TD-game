@@ -78,6 +78,14 @@ function Hud.new(cb)
 
 	self.toastL = label(g, "", UDim2.fromOffset(300, 36), UDim2.new(0.5, 0, 0, 64))
 	self.toastL.AnchorPoint, self.toastL.Visible = Vector2.new(0.5, 0), false
+	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
+		local logo = Instance.new("ImageLabel")
+		logo.Name, logo.Image, logo.BackgroundTransparency = "Logo", Config.ASSETS.logo, 1
+		logo.Size, logo.Position, logo.AnchorPoint = UDim2.fromOffset(360, 240), UDim2.new(0.5, 0, 0.12, 0), Vector2.new(0.5, 0)
+		logo.ScaleType = Enum.ScaleType.Fit
+		logo.Parent = g
+		self.logo = logo
+	end
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -116,6 +124,7 @@ end
 
 function Hud:setState(st)
 	self.last = st
+	if self.logo then self.logo.Visible = st.phase == "Lobby" end
 	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
 	self.cash.Text = `Cash {st.cash}`
 	self.wave.Text = if st.wave > 0 then `Wave {st.wave}/{st.waves}` else "Lobby"
