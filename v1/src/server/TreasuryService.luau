@@ -22,13 +22,19 @@ function Treasury.claim(player: Player): (boolean, string?)
 	local day = utcDay()
 	if p.treasury.lastDay == day then return false, "Already claimed today" end
 	local idx = p.treasury.claims % #Config.TREASURY + 1
-	for r, n in Config.TREASURY[idx] do p.resources[r] = (p.resources[r] or 0) + n end
+	local txId = `treasury:{day}`
+	local ok = Profile.apply(player.UserId, Config.TREASURY[idx], "treasury", txId)
+	if not ok then return false, "Already claimed today" end
 	p.treasury.claims += 1
 	p.treasury.lastDay = day
 	table.insert(p.treasury.history, { day = day, index = idx })
 	if #p.treasury.history > 30 then table.remove(p.treasury.history, 1) end
 	if not Profile.save(player) then -- roll back so a failed save cannot duplicate or lose a claim
-		for r, n in Config.TREASURY[idx] do p.resources[r] -= n end
+		local neg = {}
+		for r, n in Config.TREASURY[idx] do neg[r] = -n end
+		Profile.apply(player.UserId, neg, "treasury-rollback", txId .. ":rb")
+		local ti = table.find(p.txIds, txId)
+		if ti then table.remove(p.txIds, ti) end -- allow a retry the same day
 		p.treasury.claims -= 1
 		p.treasury.lastDay = day - 1
 		table.remove(p.treasury.history)
