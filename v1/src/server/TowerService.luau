@@ -4,6 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Placement = require(RS.V1.Placement)
 local EnemyService = require(script.Parent.EnemyService)
+local Telemetry = require(script.Parent.Telemetry)
 
 local TowerService = { towers = {}, fx = nil }
 local folder, nextId = nil, 0
@@ -73,6 +74,7 @@ function TowerService.place(userId: number, defId: string, x: number, z: number,
 	build(t)
 	sync(t)
 	table.insert(TowerService.towers, t)
+	Telemetry.built(defId, def.cost)
 	return true, nil
 end
 
@@ -88,6 +90,7 @@ function TowerService.upgrade(userId: number, id: number, spend)
 	if not spend(cost) then return false, "Not enough cash" end
 	t.level += 1
 	t.spent += cost
+	Telemetry.upgraded(t.defId, cost)
 	sync(t)
 	return true, nil
 end
@@ -95,7 +98,9 @@ end
 function TowerService.sell(id: number, refund)
 	local t, i = find(id)
 	if not t then return false, "No tower" end
-	refund(math.floor(t.spent * Config.MATCH.sellRefund))
+	local value = math.floor(t.spent * Config.MATCH.sellRefund)
+	refund(value)
+	Telemetry.sold(t.defId, value)
 	t.model:Destroy()
 	table.remove(TowerService.towers, i)
 	return true, nil
@@ -139,16 +144,16 @@ local function fire(t, target, now)
 	local uid = t.ownerUserId
 	if def.behaviour == "SingleTarget" then
 		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus end
-		EnemyService.damage(target, dmg, uid)
+		EnemyService.damage(target, dmg, uid, t.defId)
 	elseif def.behaviour == "Splash" then
 		local c = target.pos
 		for _, e in EnemyService.active do
-			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid) end
+			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid, t.defId) end
 		end
 	elseif def.behaviour == "Control" then
 		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
-		EnemyService.damage(target, dmg, uid)
+		EnemyService.damage(target, dmg, uid, t.defId)
 	end
 	t.nextShot = now + def.cooldown
 	-- presentation only: clients draw the beam

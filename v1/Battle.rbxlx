@@ -159,7 +159,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000010"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000F"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000011"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000010"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Arena</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
 local Arena = {}
 
@@ -201,6 +201,7 @@ return Arena
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Route = require(RS.V1.Route)
+local Telemetry = require(script.Parent.Telemetry)
 
 local EnemyService = { active = {}, onKill = nil, onLeak = nil }
 local pools, nextId, folder = {}, 0, nil
@@ -239,6 +240,7 @@ function EnemyService.spawn(typeName: string, hpMult: number)
 	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
 		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
 	table.insert(EnemyService.active, e)
+	Telemetry.enemyCount(#EnemyService.active)
 	return e
 end
 
@@ -274,14 +276,15 @@ function EnemyService.tick(dt: number)
 end
 
 --- Single entry point for damage (armour, mark). Returns damage actually dealt.
-function EnemyService.damage(e, amount: number, ownerUserId: number?): number
+function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?): number
 	if e.dead then return 0 end
 	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
+	Telemetry.damage(source, amount)
 	if e.hp <= 0 then
 		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
-		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId) end
+		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId, source) end
 	end
 	return amount
 end
@@ -346,6 +349,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
+local Telemetry = require(script.Parent.Telemetry)
 
 local M = Config.MATCH
 local Match = {}
@@ -386,14 +390,18 @@ local function startWave()
 	s.phase = "WaveActive"
 	s.queue = buildQueue(s.wave)
 	s.nextSpawn = os.clock() + 1
+	Telemetry.waveStart(s.wave, s.cash, s.cores)
 end
 
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
+	Telemetry.waveEnd(s.cash, s.cores)
+	Telemetry.endMatch(phase, s.reason)
 end
 
-local function onKill(e, uid)
+local function onKill(e, uid, source)
 	local bounty = e.def.bounty
+	Telemetry.kill(source, bounty)
 	s.cash += bounty
 	if uid then
 		local st = stat(uid)
@@ -404,6 +412,7 @@ end
 
 local function onLeak(e)
 	-- Milestone 5 replaces this with Core Recovery (steal -> carry -> recover/lose).
+	Telemetry.leak(e.type)
 	s.cores = math.max(0, s.cores - 1)
 	s.coresLost += 1
 	if s.cores <= 0 and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
@@ -455,6 +464,7 @@ function Match.tick(dt)
 			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
 		elseif #s.queue == 0 and EnemyService.count() == 0 then
 			s.cash += M.waveClearBase + M.waveClearPerWave * s.wave
+			Telemetry.waveEnd(s.cash, s.cores)
 			if s.wave >= M.waves then
 				end_("Victory", "")
 			else
@@ -491,6 +501,7 @@ function Match.request(p, d)
 		if isHost(p) and s.phase == "Lobby" then
 			s.wave = 1
 			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+			Telemetry.beginMatch()
 			enterPrep()
 		end
 	elseif t == "nextWave" then
@@ -520,6 +531,7 @@ return Match
 -- One central Heartbeat accumulator. Each task runs at its own configured Hz; catch-up is bounded.
 local RunService = game:GetService("RunService")
 local Config = require(game:GetService("ReplicatedStorage").V1.Config)
+local Telemetry = require(script.Parent.Telemetry)
 local Scheduler = {}
 local tasks = {}
 
@@ -533,18 +545,138 @@ function Scheduler.start()
 			t.acc = math.min(t.acc + frame, t.dt * Config.SCHED.maxCatchup) -- drop backlog beyond N steps
 			while t.acc >= t.dt do
 				t.acc -= t.dt
+				local t0 = os.clock()
 				t.fn(t.dt)
+				Telemetry.perf(t.name, (os.clock() - t0) * 1000)
 			end
 		end
 	end)
 end
 return Scheduler
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Telemetry</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Backend tracker: server-side only, no client trust. Collects per-match balance + performance data so
+-- tuning decisions come from measurements (§15.3, §25.3), not feel. Summary is printed as one JSON line
+-- ("[V1Telemetry] {...}") and saved once per match to DataStore "V1MatchSummaries" (idempotent by matchId).
+local HttpService = game:GetService("HttpService")
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+
+local Telemetry = {}
+local EVENT_CAP = 400
+local SLOW_MS = 10 -- server step slower than this is counted (spec: <10 ms avg target, 20 ms hard limit)
+
+local m -- current match record
+
+local function fresh()
+	return {
+		matchId = HttpService:GenerateGUID(false), startedAt = os.time(), t0 = os.clock(),
+		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, perf = {},
+		cash = { earned = 0, spent = 0, refunded = 0 }, leaks = 0, peakEnemies = 0, curWave = nil,
+	}
+end
+m = fresh()
+
+local function tower(defId)
+	local t = m.byTower[defId]
+	if not t then t = { built = 0, upgrades = 0, sold = 0, damage = 0, kills = 0 }; m.byTower[defId] = t end
+	return t
+end
+
+function Telemetry.beginMatch()
+	m = fresh()
+	Telemetry.event("matchStart", { party = m.partySize })
+end
+
+function Telemetry.event(name: string, data)
+	if #m.events >= EVENT_CAP then table.remove(m.events, 1) end
+	table.insert(m.events, { t = math.round((os.clock() - m.t0) * 10) / 10, e = name, d = data })
+end
+
+function Telemetry.waveStart(wave: number, cash: number, cores: number)
+	m.curWave = { wave = wave, start = os.clock(), cashStart = cash, coresStart = cores, leaks = 0, kills = 0 }
+	Telemetry.event("waveStart", { wave = wave, cash = cash, cores = cores })
+end
+
+function Telemetry.waveEnd(cash: number, cores: number)
+	local w = m.curWave
+	if not w then return end
+	w.clearSeconds = math.round((os.clock() - w.start) * 10) / 10
+	w.cashEnd, w.coresEnd, w.start = cash, cores, nil
+	table.insert(m.waves, w)
+	m.curWave = nil
+	Telemetry.event("waveEnd", { wave = w.wave, seconds = w.clearSeconds, leaks = w.leaks })
+end
+
+function Telemetry.built(defId, cost) tower(defId).built += 1; m.cash.spent += cost end
+function Telemetry.upgraded(defId, cost) tower(defId).upgrades += 1; m.cash.spent += cost end
+function Telemetry.sold(defId, refund) tower(defId).sold += 1; m.cash.refunded += refund end
+function Telemetry.damage(defId, amount) if defId then tower(defId).damage += amount end end
+function Telemetry.kill(defId, bounty)
+	if defId then tower(defId).kills += 1 end
+	m.cash.earned += bounty
+	if m.curWave then m.curWave.kills += 1 end
+end
+function Telemetry.leak(enemyType)
+	m.leaks += 1
+	if m.curWave then m.curWave.leaks += 1 end
+	Telemetry.event("leak", { enemy = enemyType })
+end
+function Telemetry.enemyCount(n) if n > m.peakEnemies then m.peakEnemies = n end end
+
+--- ms of server time spent in one scheduler step of task `name`.
+function Telemetry.perf(name: string, ms: number)
+	local p = m.perf[name]
+	if not p then p = { n = 0, sum = 0, max = 0, slow = 0 }; m.perf[name] = p end
+	p.n += 1
+	p.sum += ms
+	if ms > p.max then p.max = ms end
+	if ms > SLOW_MS then p.slow += 1 end
+end
+
+local function summary(result: string, reason: string)
+	local perf = {}
+	for k, p in m.perf do
+		perf[k] = { steps = p.n, avgMs = math.round(p.sum / math.max(1, p.n) * 1000) / 1000, maxMs = math.round(p.max * 100) / 100, slowSteps = p.slow }
+	end
+	return {
+		matchId = m.matchId, startedAt = m.startedAt, durationSec = math.round(os.clock() - m.t0), partySize = m.partySize,
+		result = result, reason = reason, wavesCleared = #m.waves, leaks = m.leaks, peakEnemies = m.peakEnemies,
+		cash = m.cash, byTower = m.byTower, waves = m.waves, perf = perf, events = m.events,
+	}
+end
+
+--- Called once when a match finishes. Prints, then saves (best-effort, never blocks gameplay).
+function Telemetry.endMatch(result: string, reason: string)
+	local s = summary(result, reason)
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, s)
+	if not ok then warn("[V1Telemetry] encode failed", json); return end
+	print("[V1Telemetry] " .. json)
+	task.spawn(function()
+		local okStore, store = pcall(DataStoreService.GetDataStore, DataStoreService, "V1MatchSummaries")
+		if not okStore then return end
+		for attempt = 1, 3 do
+			local okSave, err = pcall(store.UpdateAsync, store, s.matchId, function(old)
+				if old then return nil end -- idempotent: never overwrite an existing record
+				return s
+			end)
+			if okSave then return end
+			if attempt == 3 then warn("[V1Telemetry] save failed (non-fatal):", err) end
+			task.wait(2 ^ attempt + math.random()) -- capped exponential backoff with jitter
+		end
+	end)
+	Telemetry.last = s
+end
+
+function Telemetry.current() return summary("InProgress", "") end
+
+return Telemetry
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">TowerService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Towers: server-validated placement, 8 Hz target evaluation, cooldown-gated attacks, config-driven behaviours.
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Placement = require(RS.V1.Placement)
 local EnemyService = require(script.Parent.EnemyService)
+local Telemetry = require(script.Parent.Telemetry)
 
 local TowerService = { towers = {}, fx = nil }
 local folder, nextId = nil, 0
@@ -614,6 +746,7 @@ function TowerService.place(userId: number, defId: string, x: number, z: number,
 	build(t)
 	sync(t)
 	table.insert(TowerService.towers, t)
+	Telemetry.built(defId, def.cost)
 	return true, nil
 end
 
@@ -629,6 +762,7 @@ function TowerService.upgrade(userId: number, id: number, spend)
 	if not spend(cost) then return false, "Not enough cash" end
 	t.level += 1
 	t.spent += cost
+	Telemetry.upgraded(t.defId, cost)
 	sync(t)
 	return true, nil
 end
@@ -636,7 +770,9 @@ end
 function TowerService.sell(id: number, refund)
 	local t, i = find(id)
 	if not t then return false, "No tower" end
-	refund(math.floor(t.spent * Config.MATCH.sellRefund))
+	local value = math.floor(t.spent * Config.MATCH.sellRefund)
+	refund(value)
+	Telemetry.sold(t.defId, value)
 	t.model:Destroy()
 	table.remove(TowerService.towers, i)
 	return true, nil
@@ -680,16 +816,16 @@ local function fire(t, target, now)
 	local uid = t.ownerUserId
 	if def.behaviour == "SingleTarget" then
 		if def.highHpBonus and target.maxHp >= def.highHpThreshold then dmg *= def.highHpBonus end
-		EnemyService.damage(target, dmg, uid)
+		EnemyService.damage(target, dmg, uid, t.defId)
 	elseif def.behaviour == "Splash" then
 		local c = target.pos
 		for _, e in EnemyService.active do
-			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid) end
+			if not e.dead and (e.pos - c).Magnitude <= def.splashRadius then EnemyService.damage(e, dmg, uid, t.defId) end
 		end
 	elseif def.behaviour == "Control" then
 		EnemyService.applySlow(target, def.slowPct, def.slowSeconds)
 		if def.markBonus then EnemyService.applyMark(target, def.markBonus, def.markSeconds) end
-		EnemyService.damage(target, dmg, uid)
+		EnemyService.damage(target, dmg, uid, t.defId)
 	end
 	t.nextShot = now + def.cooldown
 	-- presentation only: clients draw the beam
@@ -711,7 +847,7 @@ function TowerService.clear()
 	table.clear(TowerService.towers)
 end
 return TowerService
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000016"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000015"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000017"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000016"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -795,7 +931,7 @@ function CameraController.start()
 end
 
 return CameraController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Match HUD (§16.3 subset): top bar, tower build bar, host button, selected-tower panel, toast.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -932,7 +1068,7 @@ function Hud:setState(st)
 	end
 end
 return Hud
-]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000013"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX00000014"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Client: input state (placing / selecting / camera), placement ghost, beam fx. Server decides every outcome.
 -- Input rule (§16.6): a tap only acts if the pointer barely moved (camera drag never places/selects) and the UI did not consume it.
 local Players = game:GetService("Players")

@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local EnemyService = require(script.Parent.EnemyService)
 local TowerService = require(script.Parent.TowerService)
+local Telemetry = require(script.Parent.Telemetry)
 
 local M = Config.MATCH
 local Match = {}
@@ -46,14 +47,18 @@ local function startWave()
 	s.phase = "WaveActive"
 	s.queue = buildQueue(s.wave)
 	s.nextSpawn = os.clock() + 1
+	Telemetry.waveStart(s.wave, s.cash, s.cores)
 end
 
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
+	Telemetry.waveEnd(s.cash, s.cores)
+	Telemetry.endMatch(phase, s.reason)
 end
 
-local function onKill(e, uid)
+local function onKill(e, uid, source)
 	local bounty = e.def.bounty
+	Telemetry.kill(source, bounty)
 	s.cash += bounty
 	if uid then
 		local st = stat(uid)
@@ -64,6 +69,7 @@ end
 
 local function onLeak(e)
 	-- Milestone 5 replaces this with Core Recovery (steal -> carry -> recover/lose).
+	Telemetry.leak(e.type)
 	s.cores = math.max(0, s.cores - 1)
 	s.coresLost += 1
 	if s.cores <= 0 and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
@@ -115,6 +121,7 @@ function Match.tick(dt)
 			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
 		elseif #s.queue == 0 and EnemyService.count() == 0 then
 			s.cash += M.waveClearBase + M.waveClearPerWave * s.wave
+			Telemetry.waveEnd(s.cash, s.cores)
 			if s.wave >= M.waves then
 				end_("Victory", "")
 			else
@@ -151,6 +158,7 @@ function Match.request(p, d)
 		if isHost(p) and s.phase == "Lobby" then
 			s.wave = 1
 			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+			Telemetry.beginMatch()
 			enterPrep()
 		end
 	elseif t == "nextWave" then

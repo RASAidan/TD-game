@@ -3,6 +3,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
 local Route = require(RS.V1.Route)
+local Telemetry = require(script.Parent.Telemetry)
 
 local EnemyService = { active = {}, onKill = nil, onLeak = nil }
 local pools, nextId, folder = {}, 0, nil
@@ -41,6 +42,7 @@ function EnemyService.spawn(typeName: string, hpMult: number)
 	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
 		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false }
 	table.insert(EnemyService.active, e)
+	Telemetry.enemyCount(#EnemyService.active)
 	return e
 end
 
@@ -76,14 +78,15 @@ function EnemyService.tick(dt: number)
 end
 
 --- Single entry point for damage (armour, mark). Returns damage actually dealt.
-function EnemyService.damage(e, amount: number, ownerUserId: number?): number
+function EnemyService.damage(e, amount: number, ownerUserId: number?, source: string?): number
 	if e.dead then return 0 end
 	if os.clock() < e.markUntil then amount *= (1 + (e.markBonus or 0)) end
 	amount = math.max(1, amount - e.def.armour)
 	e.hp -= amount
+	Telemetry.damage(source, amount)
 	if e.hp <= 0 then
 		e.dead = true -- removed on next tick (no stale refs: towers check .dead)
-		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId) end
+		if EnemyService.onKill then EnemyService.onKill(e, ownerUserId, source) end
 	end
 	return amount
 end
