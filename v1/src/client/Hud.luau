@@ -14,6 +14,7 @@ local function label(parent, text, size, pos)
 	l.Size, l.Position, l.Text, l.BackgroundColor3, l.TextColor3 = size, pos, text, BG, FG
 	l.TextScaled, l.Font = true, Enum.Font.GothamBold
 	l.Parent = parent
+	Instance.new("UITextSizeConstraint", l).MaxTextSize = 22
 	corner(l)
 	return l
 end
@@ -21,6 +22,7 @@ local function button(parent, text, size, pos, cb)
 	local b = Instance.new("TextButton")
 	b.Size, b.Position, b.Text, b.BackgroundColor3, b.TextColor3 = size, pos, text, BG, FG
 	b.TextScaled, b.Font = true, Enum.Font.GothamBold
+	Instance.new("UITextSizeConstraint", b).MaxTextSize = 22
 	b.Parent = parent
 	corner(b)
 	b.Activated:Connect(cb)

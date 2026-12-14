@@ -24,9 +24,10 @@ function HeroControls.start(send)
 	g.Parent = player:WaitForChild("PlayerGui")
 
 	local info = Instance.new("TextLabel")
-	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(230, 44), UDim2.fromOffset(12, 56), BG, Color3.new(1, 1, 1)
+	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(230, 36), UDim2.new(0, 12, 1, -56), BG, Color3.new(1, 1, 1)
 	info.TextScaled, info.Font = true, Enum.Font.GothamBold
 	info.Parent = g
+	Instance.new("UITextSizeConstraint", info).MaxTextSize = 20
 	Instance.new("UICorner").Parent = info
 
 	local buttons = {}
@@ -36,6 +37,7 @@ function HeroControls.start(send)
 		b.Position = UDim2.new(1, -12 - ((i - 1) % 3) * 90, 1, -200 - math.floor((i - 1) / 3) * 58)
 		b.AnchorPoint, b.BackgroundColor3, b.TextColor3 = Vector2.new(1, 1), BG, Color3.new(1, 1, 1)
 		b.TextScaled, b.Font, b.Text = true, Enum.Font.GothamBold, d.label
+		Instance.new("UITextSizeConstraint", b).MaxTextSize = 20
 		b.Parent = g
 		Instance.new("UICorner").Parent = b
 		b.Activated:Connect(function() send({ type = d.type }) end)
