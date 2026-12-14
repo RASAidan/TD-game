@@ -1129,8 +1129,14 @@ local function enterPrep()
 	s.phaseEnd = os.clock() + M.prepSeconds / s.speed -- wave speed affects prep duration only
 end
 
+local function waveHasBoss(wave)
+	for _, g in Config.WAVES[wave] do if Config.ENEMIES[g[1]].boss then return true end end
+	return false
+end
+
 local function startWave()
 	s.phase = "WaveActive"
+	if waveHasBoss(s.wave) then s.speed = 1 end -- boss waves always run at normal speed
 	s.queue = buildQueue(s.wave)
 	s.nextSpawn = os.clock() + 1
 	s.waveStart, s.waveLeaks, s.waveDefeats0 = os.clock(), 0, Hero.defeats
@@ -1139,9 +1145,10 @@ end
 
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
-	Telemetry.waveEnd(s.cash, M.cores - Core.lost)
+	if phase ~= "Victory" then Telemetry.waveEnd(s.cash, M.cores - Core.lost) end -- Victory already logged its wave end
 	Telemetry.endMatch(phase, s.reason)
 	local won = phase == "Victory"
+	if reason == "Host left" then return end -- abandoned matches pay nothing
 	local coins = Config.REWARD.perWaveCleared * math.max(0, s.wave - (if won then 0 else 1)) + (if won then Config.REWARD.winBonus else 0)
 	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, coins, won) end -- idempotent by matchId
 end
@@ -1317,7 +1324,7 @@ function Match.request(p, d)
 	elseif t == "vote" then
 		if s.phase == "Draft" then Draft.vote(p.UserId, d.index) end
 	elseif t == "setSpeed" then
-		if isHost(p) and s.phase == "WaveActive" and table.find(M.speeds, d.speed) then s.speed = d.speed end
+		if isHost(p) and s.phase == "WaveActive" and table.find(M.speeds, d.speed) and not waveHasBoss(s.wave) then s.speed = d.speed end
 	elseif t == "place" and building then
 		if type(d.id) == "string" then
 			local ok, why = TowerService.place(p.UserId, d.id, d.x, d.z, spend)
