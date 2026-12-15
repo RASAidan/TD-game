@@ -6,6 +6,7 @@ local Config = require(RS:WaitForChild("V1"):WaitForChild("Config"))
 local remotes = RS:WaitForChild("V1Kingdom")
 local player = Players.LocalPlayer
 require(script.Parent:WaitForChild("DebugOverlay")).start()
+require(RS.V1:WaitForChild("Audio")).startKingdom() -- Kingdom theme + button clicks (silent until uploaded)
 
 pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false) end)
 pcall(function() game:GetService("TextChatService").ChatWindowConfiguration.Enabled = false end)

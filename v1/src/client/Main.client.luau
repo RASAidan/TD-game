@@ -31,6 +31,12 @@ local ghostCell: Vector3? = nil
 local battle = workspace:WaitForChild("V1Battle")
 
 Juice.watchEnemies(battle:WaitForChild("Enemies"))
+if Config.LOOK.enabled then -- shaped 3D towers and creatures, place/upgrade/sell sounds (client only)
+	local Look = require(script.Parent:WaitForChild("Look"))
+	Look.watchEnemies(battle:WaitForChild("Enemies"))
+	Look.watchTowers(battle:WaitForChild("Towers"), Juice.sfx)
+end
+require(RS.V1:WaitForChild("Audio")).startBattle(battle, remotes.State) -- music + wave/victory/defeat stingers (silent until uploaded)
 
 local function send(t) remotes.Request:FireServer(t) end
 task.delay(2, function() -- device report (analytics only; server sanitises, never used for gameplay); delayed past the request rate limit

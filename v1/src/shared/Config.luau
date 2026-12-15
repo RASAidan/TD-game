@@ -10,8 +10,11 @@ C.CAMERA = {
 	blendSeconds = 0.4, followSharpness = 8, tapMaxMovePx = 10,
 }
 
--- Roblox needs uploaded asset ids (rbxassetid://...). Upload v1/assets/logo.webp as a Decal/Image, paste id here.
-C.ASSETS = { logo = "" }
+-- Roblox needs uploaded asset ids (rbxassetid://...). Paste them in AssetIds.luau (steps: v1/assets/UPLOAD.md).
+-- pcall: the headless tools (tools/run_*.py) load Config.luau on its own, without Roblox's `script`.
+local okIds, AssetIds = pcall(function() return require(script.Parent:WaitForChild("AssetIds")) end)
+if not okIds then AssetIds = { SFX = {}, MUSIC = {}, IMAGES = { logo = "" } } end
+C.ASSETS = { logo = AssetIds.IMAGES.logo, images = AssetIds.IMAGES }
 
 C.SCHED = { enemyHz = 20, towerHz = 8, hudHz = 5, maxCatchup = 3 }
 
@@ -379,6 +382,25 @@ C.SFX = {
 	clang2 = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 2.0, gap = 0.2 },
 	crack = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.6, pitch = 2.8, gap = 0.15 },
 }
+-- Lanternfall's own sounds (v1/assets/audio, made for this game). Each one replaces the placeholder above as soon as its id is
+-- filled in AssetIds.luau; new cues (place, upgrade, sell, ui_click, wave_start, victory, defeat) stay silent until uploaded.
+-- vol = level relative to SFX.volume; the files are mixed at their final pitch, so pitch is 1.
+C.SFX_OWN = {
+	blast = { vol = 0.45, gap = 0.15 }, frost = { vol = 0.35, gap = 0.2 }, kill = { vol = 0.4, gap = 0.06 }, reward = { vol = 0.7, gap = 0.1 },
+	alarm = { vol = 0.9, gap = 0.5 }, boom = { vol = 0.8, gap = 0.3 }, horn = { vol = 1.0, gap = 1.0 }, clang = { vol = 0.7, gap = 0.2 },
+	clang2 = { vol = 0.9, gap = 0.2 }, crack = { vol = 0.9, gap = 0.15 }, place = { vol = 0.7, gap = 0.12 }, upgrade = { vol = 0.8, gap = 0.12 },
+	sell = { vol = 0.7, gap = 0.12 }, ui_click = { vol = 0.45, gap = 0.05 }, wave_start = { vol = 0.9, gap = 1.0 },
+	victory = { vol = 1.0, gap = 2.0 }, defeat = { vol = 1.0, gap = 2.0 },
+}
+for name, o in C.SFX_OWN do
+	local id = AssetIds.SFX[name]
+	if id and id ~= "" then C.SFX[name] = { id = id, vol = o.vol, pitch = 1, gap = o.gap } end
+end
+-- Music (Audio.luau): Kingdom theme; in Battle prep (Lobby/Preparation), battle (WaveActive), boss (boss on the field). Silent until uploaded.
+-- A player can mute music with the "MusicOff" player attribute (no settings toggle yet).
+C.MUSIC = { enabled = true, volume = 0.35, fade = 1.5, trackVol = { kingdom = 1, prep = 0.9, battle = 1, boss = 1.1 } }
+-- Look.luau (client only): towers and enemies get shaped 3D bodies built from parts; the server's plain blocks stay for clicks and hit tests.
+C.LOOK = { enabled = true, towerLights = true, enemyFaces = true }
 -- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
 -- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
 C.UI = { reduceEffects = false }
