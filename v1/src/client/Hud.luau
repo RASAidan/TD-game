@@ -36,16 +36,35 @@ function Hud.new(cb)
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local self = { gui = g, last = nil, selected = nil, buttons = {} }
 
+	-- Row 1: three plain stat pills. Row 2: one banner that always says what to do right now.
 	local top = Instance.new("Frame")
-	top.Size, top.Position, top.AnchorPoint, top.BackgroundTransparency = UDim2.fromOffset(700, 44), UDim2.new(0.5, 0, 0, 8), Vector2.new(0.5, 0), 1
+	top.Size, top.Position, top.AnchorPoint, top.BackgroundTransparency = UDim2.fromOffset(540, 40), UDim2.new(0.5, 0, 0, 6), Vector2.new(0.5, 0), 1
 	top.Parent = g
 	local layout = Instance.new("UIListLayout")
-	layout.FillDirection, layout.Padding = Enum.FillDirection.Horizontal, UDim.new(0, 6)
+	layout.FillDirection, layout.Padding, layout.HorizontalAlignment = Enum.FillDirection.Horizontal, UDim.new(0, 6), Enum.HorizontalAlignment.Center
 	layout.Parent = top
-	self.cores = label(top, "", UDim2.fromOffset(270, 44), UDim2.new())
-	self.cash = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
-	self.wave = label(top, "", UDim2.fromOffset(150, 44), UDim2.new())
-	self.timer = label(top, "", UDim2.fromOffset(130, 44), UDim2.new())
+	local function pill(w, color)
+		local l = label(top, "", UDim2.fromOffset(w, 40), UDim2.new())
+		l.TextScaled, l.TextSize, l.TextColor3 = false, 18, color
+		return l
+	end
+	self.cores = pill(130, Color3.fromRGB(255, 130, 130))
+	self.cash = pill(130, Color3.fromRGB(255, 215, 90))
+	self.wave = pill(140, Color3.fromRGB(150, 200, 255))
+	self.towers = pill(114, Color3.fromRGB(200, 230, 200))
+	self.hint = label(g, "", UDim2.fromOffset(560, 34), UDim2.new(0.5, 0, 0, 52))
+	self.hint.AnchorPoint, self.hint.TextScaled, self.hint.TextSize = Vector2.new(0.5, 0), false, 17
+	self.hint.BackgroundTransparency = 0.25
+	-- Next-wave preview (Preparation) and live combo counter (WaveActive), one small line under the banner
+	self.sub = label(g, "", UDim2.fromOffset(560, 22), UDim2.new(0.5, 0, 0, 89))
+	self.sub.AnchorPoint, self.sub.TextScaled, self.sub.TextSize, self.sub.BackgroundTransparency = Vector2.new(0.5, 0), false, 14, 0.45
+	self.sub.Visible = false
+	-- Combo burst: big centre text, animated in Hud:combo
+	self.comboL = Instance.new("TextLabel")
+	self.comboL.Size, self.comboL.Position, self.comboL.AnchorPoint = UDim2.fromOffset(420, 60), UDim2.fromScale(0.5, 0.3), Vector2.new(0.5, 0.5)
+	self.comboL.BackgroundTransparency, self.comboL.Font, self.comboL.TextScaled = 1, Enum.Font.GothamBlack, true
+	self.comboL.TextColor3, self.comboL.TextStrokeTransparency, self.comboL.Visible = Color3.fromRGB(255, 210, 80), 0.2, false
+	self.comboL.Parent = g
 
 	-- build bar, bottom centre, 56 px tall buttons (>= 44 px touch target)
 	local bar = Instance.new("Frame")
@@ -60,25 +79,54 @@ function Hud.new(cb)
 
 	self.host = button(g, "Start Match", UDim2.fromOffset(150, 52), UDim2.new(1, -12, 1, -80), function() cb.onHost() end)
 	self.host.AnchorPoint = Vector2.new(1, 1)
+	self.mode = button(g, "Mode", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -138), function() if cb.onMode then cb.onMode() end end)
+	self.mode.AnchorPoint = Vector2.new(1, 1)
 	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138), function() cb.onSpeed() end)
 	self.speed.AnchorPoint = Vector2.new(1, 1)
-	self.cam = button(g, "Tactical (Tab)", UDim2.fromOffset(150, 44), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
+	-- Wave Dare (Preparation only): host taps to accept/decline; others see the offer
+	self.dare = button(g, "Dare", UDim2.fromOffset(300, 44), UDim2.new(1, -12, 1, -138), function() if cb.onDare then cb.onDare() end end)
+	self.dare.AnchorPoint, self.dare.Visible = Vector2.new(1, 1), false
+	self.dare.TextScaled, self.dare.TextSize, self.dare.TextWrapped = false, 14, true
+	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 40), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
 	self.cam.AnchorPoint = Vector2.new(1, 0)
 
 	local panel = Instance.new("Frame")
-	panel.Size, panel.Position, panel.AnchorPoint, panel.BackgroundColor3 = UDim2.fromOffset(200, 230), UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5), BG
+	panel.Size, panel.Position, panel.AnchorPoint, panel.BackgroundColor3 = UDim2.fromOffset(210, 330), UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5), BG
 	panel.Visible = false
 	panel.Parent = g
 	corner(panel)
 	self.panel = panel
-	self.pInfo = label(panel, "", UDim2.new(1, -12, 0, 86), UDim2.fromOffset(6, 6))
-	self.pInfo.TextSize, self.pInfo.TextScaled = 15, false
+	self.pInfo = label(panel, "", UDim2.new(1, -12, 0, 130), UDim2.fromOffset(6, 6))
+	self.pInfo.TextSize, self.pInfo.TextScaled = 14, false
 	self.pInfo.TextWrapped = true
-	self.pUp = button(panel, "Upgrade", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 96), function() cb.onUpgrade() end)
-	self.pTarget = button(panel, "Target", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 144), function() cb.onTarget() end)
-	self.pSell = button(panel, "Sell", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 192), function() cb.onSell() end)
+	self.pUp = button(panel, "Upgrade", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 140), function() cb.onUpgrade() end)
+	self.pTarget = button(panel, "Target", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 186), function() cb.onTarget() end)
+	self.pSell = button(panel, "Sell", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 232), function() cb.onSell() end)
+	self.pOd = button(panel, "Overdrive (Q)", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 278), function() if cb.onOverdrive then cb.onOverdrive() end end)
+	self.pOd.Visible = Config.FUN.overdrive.enabled
 
-	self.toastL = label(g, "", UDim2.fromOffset(300, 36), UDim2.new(0.5, 0, 0, 64))
+	-- perk pick card (opens from Upgrade when the tower has perk options)
+	local pc = Instance.new("Frame")
+	pc.Size, pc.Position, pc.AnchorPoint, pc.BackgroundColor3 = UDim2.fromOffset(300, 214), UDim2.new(0, 220, 0.5, 0), Vector2.new(0, 0.5), BG
+	pc.Visible = false
+	pc.Parent = g
+	corner(pc)
+	self.perkCard = pc
+	local pt = label(pc, "Choose a perk", UDim2.new(1, -12, 0, 26), UDim2.fromOffset(6, 4))
+	pt.TextScaled, pt.TextSize = false, 16
+	self.perkBtns = {}
+	for i = 1, 3 do
+		local b = button(pc, "", UDim2.new(1, -12, 0, 56), UDim2.fromOffset(6, 32 + (i - 1) * 60), function()
+			local f, id = self.perkPick, self.perkIds[i]
+			pc.Visible = false
+			if f and id then f(id) end
+		end)
+		b.TextWrapped, b.TextScaled, b.TextSize = true, false, 14
+		self.perkBtns[i] = b
+	end
+	self.perkIds = {}
+
+	self.toastL = label(g, "", UDim2.fromOffset(380, 36), UDim2.new(0.5, 0, 0, 116))
 	self.toastL.AnchorPoint, self.toastL.Visible = Vector2.new(0.5, 0), false
 	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
 		local logo = Instance.new("ImageLabel")
@@ -111,6 +159,32 @@ function Hud.new(cb)
 	corner(rp)
 	Instance.new("UIPadding", rp).PaddingLeft = UDim.new(0, 14)
 	self.results = rp
+	-- Warning when this player's progress cannot be saved (temporary profile). Hidden unless the server says so.
+	local us = label(g, "PROGRESS NOT SAVED: saving is unavailable right now. Rewards from this match will not be kept.", UDim2.fromOffset(300, 48), UDim2.new(0, 12, 0, 136))
+	us.BackgroundColor3, us.BackgroundTransparency, us.TextWrapped, us.Visible = Color3.fromRGB(150, 40, 40), 0.1, true, false
+	self.unsavedL = us
+	-- Alpha: build stamp + feedback box
+	local stamp = label(g, Config.ALPHA.build, UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
+	stamp.TextScaled, stamp.TextSize, stamp.BackgroundTransparency, stamp.TextXAlignment = false, 10, 0.5, Enum.TextXAlignment.Left
+	stamp.TextTransparency = 0.2
+	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 32), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
+	fbBtn.TextScaled, fbBtn.TextSize = false, 15
+	local fb = Instance.new("Frame")
+	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 134), BG, false
+	fb.Parent = g
+	corner(fb)
+	self.fb = fb
+	local box = Instance.new("TextBox")
+	box.Size, box.Position, box.BackgroundColor3, box.TextColor3 = UDim2.new(1, -16, 0, 84), UDim2.fromOffset(8, 8), Color3.fromRGB(44, 54, 78), FG
+	box.PlaceholderText, box.Text, box.ClearTextOnFocus, box.MultiLine, box.TextWrapped = "Bug, confusing bit or idea (max 500 chars)", "", false, true, true
+	box.TextXAlignment, box.TextYAlignment, box.Font, box.TextSize = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, Enum.Font.Gotham, 14
+	box.Parent = fb
+	corner(box)
+	button(fb, "Send", UDim2.fromOffset(140, 40), UDim2.fromOffset(8, 100), function()
+		if box.Text ~= "" then cb.onFeedback(box.Text); box.Text = ""; fb.Visible = false end
+	end).TextScaled = false
+	self.leave = button(rp, "Back to Kingdom", UDim2.fromOffset(190, 40), UDim2.new(1, -204, 1, -50), function() cb.onLeave() end)
+	self.leave.Visible = Config.PLACES.enabled
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -129,7 +203,7 @@ function Hud:setPlacing(defId)
 end
 
 function Hud:setCameraText(tactical: boolean)
-	self.cam.Text = if tactical then "Third person (Tab)" else "Tactical (Tab)"
+	self.cam.Text = if tactical then "Walk view (Tab)" else "Map view (Tab)"
 end
 
 function Hud:select(model)
@@ -137,31 +211,133 @@ function Hud:select(model)
 	self:refreshPanel()
 end
 
+--- opts: "id|Name|desc;..." from the tower's PerkOptions attribute. onPick(id) sends the upgrade.
+function Hud:showPerks(opts: string, onPick)
+	self.perkIds, self.perkPick = {}, onPick
+	local i = 0
+	for entry in string.gmatch(opts, "[^;]+") do
+		local id, name, desc = string.match(entry, "^([^|]*)|([^|]*)|(.*)$")
+		if id and i < 3 then
+			i += 1
+			self.perkIds[i] = id
+			self.perkBtns[i].Text = `{name}: {desc}`
+		end
+	end
+	for k = 1, 3 do self.perkBtns[k].Visible = k <= i end
+	self.perkCard.Size = UDim2.fromOffset(300, 36 + i * 60)
+	self.perkCard.Visible = i > 0
+end
+
 function Hud:refreshPanel()
 	local m = self.selected
+	if self.perkCard and self.perkCard.Visible and m ~= self.perkFor then self.perkCard.Visible = false end
 	if not m or not m.Parent then self.panel.Visible = false; self.selected = nil; return end
 	self.panel.Visible = true
 	local lvl = m:GetAttribute("Level")
-	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}\nDmg {m:GetAttribute("Damage")}  Range {m:GetAttribute("Range")}`
+	local nd, nr = m:GetAttribute("NextDamage"), m:GetAttribute("NextRange")
+	local perks = m:GetAttribute("Perks") or ""
+	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}\nDmg {m:GetAttribute("Damage")}  Range {m:GetAttribute("Range")}` .. (if nd then `\nNext: Dmg {nd}  Range {nr} + a perk` else "\nMax level") .. (if perks ~= "" then `\nPerks: {perks}` else "")
 	local cost = m:GetAttribute("UpgradeCost")
 	self.pUp.Text = if cost > 0 then `Upgrade ({cost})` else "Max level"
 	self.pTarget.Text = `Target: {m:GetAttribute("Targeting")}`
 	self.pSell.Text = `Sell (+{m:GetAttribute("SellValue")})`
+	local vet, kills = m:GetAttribute("Vet") or 0, m:GetAttribute("Kills") or 0
+	local VK = Config.FUN.veteran.kills
+	if Config.FUN.veteran.enabled then
+		self.pInfo.Text ..= `\nKills {kills}` .. (if vet > 0 then `  {if vet == 1 then "Veteran" else "Elite"} +{math.round(Config.FUN.veteran.dmg[vet] * 100)}% dmg` else "") .. (if VK[vet + 1] then `  (next star {VK[vet + 1]})` else "")
+	end
+	local odLeft = (Players.LocalPlayer:GetAttribute("CdOverdrive") or 0) - workspace:GetServerTimeNow()
+	self.pOd.Text = if m:GetAttribute("Overdrive") then "OVERDRIVE!" elseif odLeft > 0 then `Overdrive {math.ceil(odLeft)}s` else "Overdrive (Q)"
+	self.pOd.BackgroundColor3 = if odLeft > 0 then Color3.fromRGB(60, 60, 70) else Color3.fromRGB(150, 90, 30)
+	local syn = m:GetAttribute("Synergy")
+	if syn then self.pInfo.Text ..= `\n{syn}` end
+end
+
+--- Team combo milestone: pop the centre text, then fade.
+function Hud:combo(n: number, bonus: number)
+	local l = self.comboL
+	l.Text, l.Visible, l.TextTransparency, l.TextStrokeTransparency = `COMBO x{n}!  +{bonus}`, true, 0, 0.2
+	l.Size = UDim2.fromOffset(300, 44)
+	local TS = game:GetService("TweenService")
+	TS:Create(l, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(460, 66) }):Play()
+	local stamp = os.clock()
+	self.comboStamp = stamp
+	task.delay(1.1, function()
+		if self.comboStamp ~= stamp then return end
+		TS:Create(l, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	end)
+end
+
+--- Tower name tags turn gold with an arrow when the team can afford that tower's next upgrade (client-side colour only).
+function Hud:markUpgradable(cash: number)
+	local battle = workspace:FindFirstChild("V1Battle")
+	local folder = battle and battle:FindFirstChild("Towers")
+	if not folder then return end
+	for _, m in folder:GetChildren() do
+		local tag = m:FindFirstChild("Tag")
+		local txt = tag and tag:FindFirstChild("Text")
+		if txt then
+			local cost = m:GetAttribute("UpgradeCost") or 0
+			local ok = cost > 0 and cash >= cost
+			txt.TextColor3 = if ok then Color3.fromRGB(255, 215, 90) else Color3.new(1, 1, 1)
+			local base = `{m:GetAttribute("DisplayName")}  Lv {m:GetAttribute("Level")}{string.rep(" ★", m:GetAttribute("Vet") or 0)}`
+			txt.Text = if ok then base .. "  ▲" else base
+		end
+	end
 end
 
 function Hud:setState(st)
 	self.last = st
 	if self.logo then self.logo.Visible = st.phase == "Lobby" end
-	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.carriers > 0 then `  STOLEN {st.carriers} ({math.ceil(st.carrierLeft)}s)` else "")
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
 	self.cash.Text = `Cash {st.cash}`
-	self.wave.Text = if st.wave > 0 then `Wave {st.wave}/{st.waves}` else "Lobby"
+	self.towers.Text = `Towers {st.towers}/{st.maxTowers}`
+	self.towers.TextColor3 = if st.towers >= st.maxTowers then Color3.fromRGB(255, 120, 120) else Color3.fromRGB(200, 230, 200)
+	self.wave.Text = if st.wave > 0 then `Wave {st.wave}/{st.waves}` else "Not started"
 	local isHost = st.hostId == Players.LocalPlayer.UserId
 	local p = st.phase
-	self.timer.Text = if p == "Preparation" then `Prep {math.ceil(st.timeLeft)}s`
-		elseif p == "WaveActive" then `Enemies {st.enemies}` else p
+	for id, b in self.buttons do -- dim towers you cannot afford
+		b.TextTransparency = if st.cash < Config.TOWERS[id].cost then 0.55 else 0
+	end
+	self.hint.Text = if st.carriers > 0 then `A CORE WAS STOLEN! Kill the glowing enemy within {math.ceil(st.carrierLeft)}s`
+		elseif p == "Lobby" then (if isHost then "FIRST: press START MATCH (bottom of the screen). Towers can only be built after it starts" else "Waiting for the host to start")
+		elseif p == "Preparation" then `PREPARE: pick a tower below, tap the ground. Wave in {math.ceil(st.timeLeft)}s`
+		elseif p == "WaveActive" then `WAVE {st.wave}: {st.enemies} enemies left. Don't let them reach the gate`
+		elseif p == "Draft" then "Vote for a team upgrade"
+		elseif p == "Victory" then "Victory!" else "Defeat"
+	self.hint.BackgroundColor3 = if st.carriers > 0 then Color3.fromRGB(150, 40, 40) else BG
+	if p == "Preparation" and st.wave > 0 then -- what is coming (fixed template counts; the Wave Director may shift them by ~5%)
+		local parts = {}
+		for _, grp in Config.waveGroups(st.wave) do
+			local def = Config.ENEMIES[grp[1]]
+			table.insert(parts, `{grp[2]} {def.lore or grp[1]}{if def.boss then " (BOSS)" else ""}`)
+		end
+		self.sub.Text, self.sub.Visible = "Next: " .. table.concat(parts, ", "), true
+		self.sub.TextColor3 = Color3.fromRGB(220, 220, 255)
+	elseif p == "WaveActive" and st.daring and (st.combo or 0) < 3 then
+		self.sub.Text, self.sub.Visible = `DARE ACTIVE: {st.daring}`, true
+		self.sub.TextColor3 = Color3.fromRGB(255, 150, 90)
+	elseif p == "WaveActive" and (st.combo or 0) >= 3 then
+		self.sub.Text, self.sub.Visible = `Combo x{st.combo}  (best {st.bestCombo or 0})`, true
+		self.sub.TextColor3 = Color3.fromRGB(255, 210, 80)
+	else
+		self.sub.Visible = false
+	end
+	self:markUpgradable(st.cash)
+	self:tutorial(st)
+	self:feltCheck(st)
 	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation" or p == "Victory" or p == "Defeat")
-	self.host.Text = if p == "Lobby" then "Start Match" elseif p == "Preparation" then "Start Wave" else "Restart"
+	self.host.Text = if p == "Lobby" then "Start Match" elseif p == "Preparation" then (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave") else "Restart"
+	local md = Config.MODES[st.mode or Config.DEFAULT_MODE]
+	self.mode.Visible = p == "Lobby"
+	self.mode.Text = if isHost then `{md.label}  (tap to change)` else md.label
 	self.speed.Visible = isHost and p == "WaveActive"
+	local dr = st.dare
+	self.dare.Visible = dr ~= nil
+	if dr then
+		self.dare.Text = `DARE: {dr.name} ({dr.desc}). Wave pay x{dr.pay}, more if no leaks. ` .. (if dr.accepted then "ACCEPTED" .. (if isHost then " (tap to cancel)" else "") elseif isHost then "Tap to accept" else "Host decides")
+		self.dare.BackgroundColor3 = if dr.accepted then Color3.fromRGB(150, 60, 30) else BG
+	end
 	self.speed.Text = `Speed {st.speed}x`
 	self:refreshPanel()
 	local d = st.draft
@@ -179,19 +355,77 @@ function Hud:setState(st)
 	else
 		self.myVote = nil
 	end
+	local unsaved = st.unsaved ~= nil and table.find(st.unsaved, Players.LocalPlayer.UserId) ~= nil
 	local r = st.results
+	self.unsavedL.Visible = unsaved and r == nil
 	self.results.Visible = r ~= nil
 	if r then
-		local lines = { `<b>{if p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		local lines = { `<b>{if st.mode == "Endless" then `ENDLESS: reached wave {r.wavesCleared}` elseif p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		if unsaved then table.insert(lines, `<font color="#ff7070"><b>NOT SAVED:</b> saving was unavailable, so your rewards from this match will not be kept.</font>`); table.insert(lines, "") end
 		for _, pl in r.players do
 			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
 			table.insert(lines, `  Towers {pl.towerDamage} dmg ({pl.towers} built)  Hero {pl.heroDamage}  Horse {pl.mountDamage}`)
 			table.insert(lines, `  Rally buffs {pl.rally}  Wall {pl.wall}s  Cores recovered {pl.recovered}  Kills {pl.kills}`)
 		end
 		table.insert(lines, "")
+		if r.bestCombo then table.insert(lines, `Best combo x{r.bestCombo} (+{r.comboCash} cash)   Early calls +{r.earlyCash}   Gilded caught {r.gildedKills}   Dares {r.daresTaken or 0} ({r.daresFlawless or 0} flawless)`); table.insert(lines, "") end
+		if r.tip then table.insert(lines, "Tip: " .. r.tip); table.insert(lines, "") end
 		table.insert(lines, r.goal)
 		self.results.Text = table.concat(lines, "\n")
 	end
 	if r then self.toastL.Visible = false end
+end
+
+-- Guided first match (wave 1 only, no popups): override the banner with 3 plain steps; report each step once for analytics.
+function Hud:tutorial(st)
+	if st.wave ~= 1 or st.carriers > 0 or (st.phase ~= "Preparation" and st.phase ~= "WaveActive") then return end
+	self.tutSeen = self.tutSeen or {}
+	local step, text
+	if st.phase == "Preparation" then
+		if st.towers == 0 then
+			step, text = "1_place", "STEP 1/4: tap a tower below, then tap the ground to build it. Towers shoot by themselves"
+		elseif st.towers == 1 then
+			step, text = "2_second", "STEP 2/4: nice! Build a second tower. Hold WASD or the stick later to move your hero"
+		else
+			step, text = "3_start", "STEP 3/4: tap any tower to upgrade it. Press START WAVE when ready"
+		end
+	else
+		step, text = "4_fight", "STEP 4/4: enemies follow the road to the gate. Stand in their way with your hero. Don't let them through"
+	end
+	self.hint.Text = text
+	if not self.tutSeen[step] then
+		self.tutSeen[step] = true
+		if self.cb.onTut then self.cb.onTut(step) end
+	end
+end
+
+-- One-tap "how did that feel?" after waves 2 and 5 and at the end of the match. Feeds the data collector.
+function Hud:feltCheck(st)
+	local tag = if st.phase == "Preparation" and st.wave == 3 then "w2" elseif st.phase == "Preparation" and st.wave == 6 then "w5"
+		elseif st.phase == "Victory" or st.phase == "Defeat" then "end" else nil
+	self.feltDone = self.feltDone or {}
+	if not tag or self.feltDone[tag .. (st.phase)] then
+		if not tag and self.feltFrame then self.feltFrame.Visible = false end
+		return
+	end
+	self.feltDone[tag .. st.phase] = true
+	if not self.feltFrame then
+		local f = Instance.new("Frame")
+		f.Size, f.Position, f.AnchorPoint, f.BackgroundColor3, f.BackgroundTransparency = UDim2.fromOffset(330, 78), UDim2.new(0, 12, 1, -150), Vector2.new(0, 1), BG, 0.2
+		f.Parent = self.gui
+		corner(f)
+		self.feltFrame = f
+		self.feltTitle = label(f, "", UDim2.new(1, -8, 0, 28), UDim2.fromOffset(4, 4))
+		for i, v in { "bored", "right", "stressed", "unfair" } do
+			button(f, v, UDim2.fromOffset(76, 34), UDim2.fromOffset(4 + (i - 1) * 80, 38), function()
+				if self.cb.onFelt then self.cb.onFelt(v, self.feltTag) end
+				f.Visible = false
+			end)
+		end
+	end
+	self.feltTag = tag
+	self.feltTitle.Text = if tag == "end" then "How did the whole match feel?" else `How did waves 1-{if tag == "w2" then 2 else 5} feel?`
+	self.feltFrame.Visible = true
+	task.delay(15, function() if self.feltTag == tag and self.feltFrame then self.feltFrame.Visible = false end end)
 end
 return Hud

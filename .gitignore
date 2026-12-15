@@ -4,3 +4,12 @@ build/
 *.log
 FREELANCER-BRIEF.*
 *.rbxlx.lock
+v1/data/
+
+# sim generated files
+v1/tools/_config_sim.luau
+v1/tools/_n.luau
+v1/tools/_opts.luau
+v1/tools/_abuse_mods.luau
+v1/tools/_handoff_mod.luau
+v1/tools/_boss_mod.luau

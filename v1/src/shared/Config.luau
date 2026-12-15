@@ -16,8 +16,10 @@ C.ASSETS = { logo = "" }
 C.SCHED = { enemyHz = 20, towerHz = 8, hudHz = 5, maxCatchup = 3 }
 
 C.MATCH = {
-	cores = 10, prepSeconds = 18, waves = 10, draftWaves = { [3] = true, [6] = true, [9] = true },
-	maxTowers = 16, speeds = { 1, 1.5, 2 }, sellRefund = 0.7,
+	cores = 10, prepSeconds = 18, waves = 10, simWaves = 10, -- default = Normal (launch mode, owner 2026-12-15). Per-mode wave count and drafts live in C.MODES
+	draftWaves = { [3] = true, [6] = true, [9] = true }, -- Normal drafts; Endless uses C.MODES.Endless.draftWaves
+	maxTowers = 20, -- owner playtest 2026-12-15: 16 too strict. Base for a solo player; the team limit grows with party size and wave, see C.towerLimit
+	towersPerExtraPlayer = 2, towersPer10Waves = 2, towerCap = 40, speeds = { 1, 1.5, 2 }, sellRefund = 0.7,
 	startCash = 500, waveClearBase = 60, waveClearPerWave = 10,
 	partyHpMult = { 1.3, 2.0, 2.7, 3.4 }, -- owner playtest: solo was "kinda easy" (10/10 cores, 747 unspent), +30%. solo..4 players, not linear (§9.6), untested
 	partyIncomeMult = { 1, 1.6, 2.2, 2.8 }, -- start cash, kill bounty and wave-clear pay scale with party size; sim showed HP scaling alone made 2-4p unwinnable (tools/sim.luau)
@@ -57,6 +59,39 @@ C.WAVES = {
 	{ { "SiegeWarden", 1, 2.0 }, { "Brute", 4, 2.5 }, { "Grunt", 16, 0.8 } },
 }
 
+-- Endless extension (waves 11-100): counts grow 3.5%/wave, gaps tighten, enemy HP x1.09 per wave (compounding), a Siege Warden every 10th wave
+-- (a second one from wave 40, a third from 70). Provisional "as hard as it goes" design; nothing here is balanced.
+function C.waveGroups(n)
+	if C.WAVES[n] then return C.WAVES[n] end
+	local k = n - 10
+	local grow = 1 + 0.035 * k
+	local gap = math.max(0.25, 0.8 - 0.005 * k)
+	local function cnt(base) return math.min(60, math.floor(base * grow + 0.5)) end
+	local g = {}
+	if n % 10 == 0 then table.insert(g, { "SiegeWarden", 1 + (if n >= 40 then 1 else 0) + (if n >= 70 then 1 else 0), 3.0 }) end
+	table.insert(g, { "Brute", cnt(5), math.max(0.8, 2.2 - 0.02 * k) })
+	table.insert(g, { "Runner", cnt(12), gap * 0.75 })
+	table.insert(g, { "Grunt", cnt(16), gap })
+	return g
+end
+-- Match modes (owner 2026-12-15: launch with 10-wave Normal, Endless kept as a separate mode). The host picks in the lobby.
+-- Waves 1-10 are identical in both modes. Endless reward (PROVISIONAL): clearing 10+ waves pays like a Normal win, +0.1 per further 10 waves, max x1.5;
+-- fewer than 10 pays like a Normal loss. So Endless is never a better farm than Normal per minute.
+C.MODES = {
+	Normal = { waves = 10, draftWaves = { [3] = true, [6] = true, [9] = true }, label = "Normal: 10 waves" },
+	Endless = { waves = 100, draftWaves = { [3] = true, [6] = true, [9] = true, [15] = true, [20] = true, [30] = true, [40] = true, [50] = true, [60] = true, [70] = true, [80] = true, [90] = true }, -- 12 drafts = the 12-option pool
+		label = "Endless: up to 100 waves", winAtWave = 10, bonusPer10 = 0.1, maxScale = 1.5 },
+}
+C.MODE_ORDER = { "Normal", "Endless" }
+C.DEFAULT_MODE = "Normal"
+-- Team tower limit (shared by the whole party). Solo waves 1-10 = maxTowers, so the 10-wave sim is unchanged by the scaling terms.
+function C.towerLimit(wave: number, party: number): number
+	local M = C.MATCH
+	local n = M.maxTowers + M.towersPerExtraPlayer * (math.clamp(party or 1, 1, 4) - 1) + M.towersPer10Waves * math.floor(math.max((wave or 1) - 1, 0) / 10)
+	return math.min(n, M.towerCap)
+end
+function C.waveHp(n) return if n <= 10 then 1 else 1.09 ^ (n - 10) end
+
 C.TARGETING = { "First", "Last", "Strongest", "Weakest", "Closest" }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
@@ -95,6 +130,30 @@ C.HERO = {
 	disabled = { attack = true, cry = true, charge = true }, -- skills hidden from UI and refused by the server for now (code kept)
 	maxSpeed = 70, -- studs/s; faster => flagged as suspect and actions refused 2s
 }
+-- Kingdom gear (Blacksmith / Stable sinks). SIDEGRADES, not power: each option trades one strength for another so a
+-- built-up kingdom never out-stats a fresh player (plan 18: no random rolls, no paid gear, parity band). `need` = building level.
+-- Picked in the Kingdom (free swap any time), re-validated by the Battle server against building levels. Numbers PROVISIONAL.
+C.GEAR = {
+	weapon = { building = "Blacksmith", default = "longsword", order = { "longsword", "hammer", "spear" },
+		longsword = { name = "Longsword", desc = "Balanced (starter)", need = 0, dmg = 1, cd = 1, range = 1, bashStun = 1, bashCd = 1 },
+		hammer = { name = "War Hammer", desc = "x1.5 hit, slower swings, Bash stuns 50% longer", need = 1, dmg = 1.5, cd = 1.45, range = 1, bashStun = 1.5, bashCd = 1.25 },
+		spear = { name = "Spear", desc = "x1.4 reach, lighter hits", need = 2, dmg = 0.85, cd = 1, range = 1.4, bashStun = 1, bashCd = 1 },
+	},
+	tack = { building = "Stable", default = "saddle", order = { "saddle", "barding", "courser" },
+		saddle = { name = "Riding Saddle", desc = "Balanced (starter)", need = 0, hp = 1, speed = 1 },
+		barding = { name = "Barding", desc = "+40% horse HP, 10% slower", need = 1, hp = 1.4, speed = 0.9 },
+		courser = { name = "Courser Tack", desc = "15% faster, -30% horse HP", need = 2, hp = 0.7, speed = 1.15 },
+	},
+}
+--- Validated gear for a profile: falls back to the default if the id is unknown or the building level is too low.
+function C.gearFor(profile, slot: string)
+	local S = C.GEAR[slot]
+	local id = profile and profile.gear and profile.gear[slot]
+	local def = type(id) == "string" and id ~= "order" and id ~= "building" and id ~= "default" and S[id] or nil
+	local lvl = profile and profile.kingdom and profile.kingdom.buildings[S.building] or 0
+	if type(def) == "table" and lvl >= def.need then return def, id end
+	return S[S.default], S.default
+end
 C.MOUNT = {
 	horse = { name = "War Horse", hp = 300, speedMult = 1.35, recoverSeconds = 25,
 		charge = { cd = 10, damage = 40, length = 16, halfWidth = 4, slowPct = 0.5, slowSeconds = 1.5, dash = 70 } },
@@ -102,7 +161,8 @@ C.MOUNT = {
 C.NPC = { rally = { interval = 18, seconds = 5, attackSpeed = 0.08, radius = 24 } }
 
 -- Core Recovery (§11). Locked: 2 carriers, 45 s. Provisional: immunity, cash, boss leak cost.
-C.CORE = { maxCarriers = 2, carrierSeconds = 45, stealImmuneSeconds = 10, recoverCash = 40, bossLeakCores = 3 }
+C.CORE = { maxCarriers = 2, carrierSeconds = 45, stealImmuneSeconds = 10, recoverCash = 40, bossLeakCores = 3,
+	overflowLeakCores = 1 } -- 2026-12-15 fix: a leaker that cannot steal (2 carriers out / nothing stealable) used to vanish for free; now costs this many cores (0 = old rule)
 
 -- Wave Director (§9.5): bounded +/-5%, evaluated between waves, never reads spending. enabled=false => fixed templates.
 C.DIRECTOR = { enabled = true, maxAdj = 0.05, slowClearSeconds = 110, fastClearSeconds = 70 }
@@ -130,7 +190,9 @@ C.DRAFT = {
 C.BOSS = {
 	phase2 = 0.66, phase3 = 0.33,
 	shield = { reduction = 0.6, arcDot = 0.3, up = 8, down = 4, speedMult = 0.6, color = Color3.fromRGB(70, 120, 220) },
-	advance = { interval = 14, seconds = 4, speedMult = 1.25, radius = 30 }, -- P1: war drums push nearby escorts forward
+	advance = { interval = 14, seconds = 4, speedMult = 1.25, radius = 30, -- P1: war drums push nearby escorts forward
+		windup = 2, silenceable = true }, -- 2 s telegraphed windup; a hero Bash on the boss during it silences the drums (counterplay)
+	stuck = { seconds = 5, push = 5 }, -- spec SRV-51: held by hero contact (wall) 5 s -> boss shoulders 5 studs on. Its own windup holds never count
 	breaker = { cd = 20, telegraph = 3, radius = 14, disrupt = 6 }, -- disrupts (never destroys) towers
 }
 
@@ -151,6 +213,7 @@ C.MATCH_DIFFICULTY = "Normal"
 C.PARTIAL_REWARD = 0.25 -- fraction of a BRU for a valid lost match (provisional; abandoned = 0)
 -- Two-place flow (skeleton). Place ids are 0 until the owner publishes the places; handoff stays disabled while 0.
 C.PLACES = { kingdom = 0, battle = 0, enabled = false }
+C.MATCH_MAX_PLAYERS = 4 -- locked V1: max 4 per match (Kingdom party cap; partyHpMult has 4 entries)
 C.REJOIN = { seconds = 90, hostRejoinsAsHost = false } -- non-host only; host leaving ends the match (provisional)
 -- Royal Treasury (handout §4): 7 fixed claims, one per UTC day, missed days never reset the cycle. Provisional values from the handout.
 C.TREASURY = {
@@ -161,6 +224,18 @@ C.TREASURY = {
 	{ wood = 5, stone = 3, iron = 1, gold = 5, food = 1 },
 	{ wood = 10, stone = 5, iron = 1, gold = 7, food = 2 },
 	{ wood = 15, stone = 7, iron = 2, gold = 6, food = 3 }, -- day 7: Royal Supply Chest (fixed bundle)
+}
+-- Daily spin wheel (replaces the 7-day login chest). One spin per UTC day, server picks by weight (never the client), never sold.
+-- Provisional: expected value is set near the old 7-day average (wood ~8.6, stone ~3.6, iron ~1.1, gold ~5.6, food ~1.6) so the economy sim is unchanged.
+C.WHEEL = {
+	{ name = "Timber", w = 22, give = { wood = 12 } },
+	{ name = "Quarry", w = 18, give = { stone = 8 } },
+	{ name = "Gold purse", w = 18, give = { gold = 10 } },
+	{ name = "Harvest", w = 14, give = { wood = 4, food = 4 } },
+	{ name = "Supplies", w = 16, give = { wood = 6, stone = 3, iron = 1, gold = 5, food = 1 } },
+	{ name = "Iron ore", w = 6, give = { iron = 3 } },
+	{ name = "Big haul", w = 5, give = { wood = 15, stone = 7, iron = 2, gold = 8, food = 3 } },
+	{ name = "Royal chest", w = 1, give = { wood = 20, stone = 10, iron = 4, gold = 12, food = 5 } },
 }
 -- Kingdom economy (handout §5-6). ALL PROVISIONAL and configurable; to be simulated before any lock.
 C.PRODUCTION = {
@@ -180,7 +255,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3 }, -- tier upgrades
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.1.0", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.2 handoff+party bossdrums gear fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -194,6 +269,96 @@ C.ECON = {
 }
 C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
 
-C.UPGRADE = { damageMult = 1.3, rangeMult = 1.05, maxLevel = 3 } -- per level
+-- Fun mechanics pass (build 0.5.0, 2026-12-15). Each block has its own switch; enabled=false restores the old behaviour exactly.
+-- ALL NUMBERS PROVISIONAL and untested in play; the sim models none of them (it stays a guide only).
+C.FUN = {
+	-- Host starts the wave early from Preparation: team gets cash for each unused prep second (x party income). Risk for reward.
+	earlyCall = { enabled = true, perSecond = 2 },
+	-- Hero Valor: every enemy that dies within `radius` of a standing hero gives 1 valor. Levels raise hero damage/HP and the
+	-- Inspire aura: towers within `auraRadius` of the hero (on foot, not defeated) fire faster (shares Config.BUFF_CAP with Rally).
+	valor = { enabled = true, radius = 22, levels = { 0, 10, 25, 45, 75 }, dmgPerLevel = 0.2, hpPerLevel = 0.1,
+		auraRadius = 18, auraBase = 0.05, auraPerLevel = 0.03 },
+	-- Team kill combo: kills less than `window` s apart chain. Every `step` kills pays step bonus x tier (x party income).
+	combo = { enabled = true, window = 2.0, step = 10, cashPerTier = 12, maxTier = 5 },
+	-- Shatter: Siege splash deals extra damage to enemies chilled by a FROST tower (other slows do not count). Rewards mixing families.
+	shatter = { enabled = true, bonus = 0.25 },
+	-- Gilded: from `fromWave`, a wave may turn one regular enemy gold: faster, tougher, pays bounty x `bountyMult`. Same 4 enemy types
+	-- (a variant flag, not a new enemy); owner to confirm it fits the locked "exactly 4 enemies" rule, else set enabled=false.
+	gilded = { enabled = true, fromWave = 2, chance = 0.4, hpMult = 1.6, speedMult = 1.3, bountyMult = 5, color = Color3.fromRGB(255, 200, 40) },
+}
+-- Build 0.6.0 additions (same rules: switch each off with enabled=false; provisional; not in the sim).
+-- Wave Dare: each Preparation (not boss waves) the server rolls one dare (seeded). The host may accept it for the coming wave:
+-- the wave gets harder, its clear pay is x payMult, and x(1 + flawlessBonus) more if nothing leaks. A voluntary difficulty lever
+-- for teams who find Normal easy; declining changes nothing.
+C.FUN.dare = { enabled = true, fromWave = 2, payMult = 2.0, flawlessBonus = 0.5,
+	list = {
+		{ id = "swift", name = "Swift Foes", desc = "Enemies move 20% faster", speed = 1.2 },
+		{ id = "thick", name = "Thick Hides", desc = "Enemies have 35% more health", hp = 1.35 },
+		{ id = "fog", name = "Lantern Fog", desc = "Towers have 15% less range", range = 0.85 },
+		{ id = "iron", name = "Iron Skins", desc = "Enemies get +3 armour", armour = 3 },
+	} }
+-- Overdrive: during a wave any player can tap a tower (panel button or Q) to make it fire `boost` x faster for `seconds`.
+-- Each player has one charge with its own cooldown. Does not count against BUFF_CAP (it is the player's active choice).
+C.FUN.overdrive = { enabled = true, seconds = 6, boost = 2.0, cooldown = 40 }
+-- Veterancy: towers that score kills earn stars (shown on the tag), each star adds damage. Rewards keeping towers alive and placed well.
+C.FUN.veteran = { enabled = true, kills = { 25, 75 }, dmg = { 0.10, 0.20 } }
+-- Free undo: a tower bought (or upgraded) in the current Preparation sells back at 100% until the wave starts. QoL for misplacements.
+C.FUN.freeUndo = { enabled = true }
+-- Placeholder sounds: only files that ship with Roblox (content/sounds, checked on disk 2026-12-15). Replace with uploaded rbxassetid:// ids.
+C.SFX = {
+	enabled = true, volume = 0.5,
+	blast = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.25, pitch = 1.3, gap = 0.15 },
+	frost = { id = "rbxasset://sounds/impact_water.mp3", vol = 0.2, pitch = 1.8, gap = 0.2 },
+	kill = { id = "rbxasset://sounds/volume_slider.ogg", vol = 0.35, pitch = 1.4, gap = 0.06 },
+	reward = { id = "rbxasset://sounds/volume_slider.ogg", vol = 0.8, pitch = 2.0, gap = 0.1 },
+	alarm = { id = "rbxasset://sounds/action_jump_land.mp3", vol = 1.0, pitch = 0.5, gap = 0.5 },
+	boom = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 0.7, gap = 0.3 },
+}
+function C.valorLevel(v: number): number
+	local lv = 1
+	for i, need in C.FUN.valor.levels do if v >= need then lv = i end end
+	return lv
+end
+
+C.UPGRADE = { damageMult = 1.15, rangeMult = 1.05, maxLevel = 3 } -- per level. Was x1.3; perks now carry the rest of an upgrade's value (PROVISIONAL)
+
+-- Tower perks (owner request 2026-12-15: upgrades must be real choices). Each upgrade (to Lv2, to Lv3) the owner of the tower picks ONE perk
+-- of its spec that it does not have yet, so a max tower has 2 of 3. All numbers PROVISIONAL and untested; the sim does not model perks.
+-- Fields: dmgMult/rangeMult/cdMult/radiusMult multiply; pierce = share of damage to the nearest other enemy within pierceRadius of the target;
+-- execute = kill non-boss below this HP share; rampPer/rampMax = bonus per consecutive hit on one target; extraTargets/extraShare = more targets;
+-- shred = splash marks targets (bonus, seconds); splashSlow = {pct, seconds}; stunEvery = every Nth shot stuns non-boss (stunSeconds);
+-- aoe = control effects (slow/mark) also hit enemies within this radius of the target; slowAdd/markAdd/markSecAdd add to the spec values.
+C.PERKS = {
+	archer_marksman = {
+		{ id = "pierce", name = "Piercing Bolt", desc = "Also hits the enemy behind for 60%", pierce = 0.6, pierceRadius = 8 },
+		{ id = "execute", name = "Execute", desc = "Finishes non-boss enemies under 20% HP", execute = 0.2 },
+		{ id = "longshot", name = "Long Shot", desc = "+25% range", rangeMult = 1.25 },
+	},
+	archer_rapid = {
+		{ id = "ramp", name = "Ramping Fire", desc = "+8% damage per hit on the same enemy (max +60%)", rampPer = 0.08, rampMax = 0.6 },
+		{ id = "split", name = "Split Volley", desc = "Also shoots a second enemy for 70%", extraTargets = 1, extraShare = 0.7 },
+		{ id = "quick", name = "Quick Draw", desc = "Fires 20% faster", cdMult = 0.8 },
+	},
+	siege_demolisher = {
+		{ id = "shred", name = "Armour Shred", desc = "Hit enemies take +15% damage for 3 s", shred = { 0.15, 3 } },
+		{ id = "bigblast", name = "Big Blast", desc = "+50% blast radius", radiusMult = 1.5 },
+		{ id = "heavy", name = "Heavy Shells", desc = "+35% damage, fires 15% slower", dmgMult = 1.35, cdMult = 1.15 },
+	},
+	siege_cluster = {
+		{ id = "concuss", name = "Concussion", desc = "Blasts slow enemies 25% for 1.5 s", splashSlow = { 0.25, 1.5 } },
+		{ id = "wide", name = "Wide Spread", desc = "+30% blast radius", radiusMult = 1.3 },
+		{ id = "shrapnel", name = "Shrapnel", desc = "+25% damage", dmgMult = 1.25 },
+	},
+	frost_deep = {
+		{ id = "freeze", name = "Flash Freeze", desc = "Every 4th shot freezes a non-boss enemy for 0.8 s", stunEvery = 4, stunSeconds = 0.8 },
+		{ id = "chill", name = "Chill Wave", desc = "Slow also hits enemies near the target", aoe = 6 },
+		{ id = "deepcold", name = "Deep Cold", desc = "Slow is 15 points stronger", slowAdd = 0.15 },
+	},
+	frost_mark = {
+		{ id = "spread", name = "Spreading Mark", desc = "Mark also hits enemies near the target", aoe = 6 },
+		{ id = "sharpen", name = "Sharpened Mark", desc = "Marked enemies take +10% more damage", markAdd = 0.1 },
+		{ id = "linger", name = "Lingering Mark", desc = "Mark lasts 3 s longer", markSecAdd = 3 },
+	},
+}
 
 return C

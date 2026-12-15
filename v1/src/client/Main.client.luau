@@ -13,6 +13,12 @@ local Placement = require(RS.V1.Placement)
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
 local HeroControls = require(script.Parent:WaitForChild("HeroControls"))
+local Juice = require(script.Parent:WaitForChild("Juice"))
+require(script.Parent:WaitForChild("DebugOverlay")).start()
+-- Declutter: the default chat window and backpack overlap the match HUD.
+pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false) end)
+pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) end)
+pcall(function() game:GetService("TextChatService").ChatWindowConfiguration.Enabled = false end)
 
 local remotes = Net.get()
 local player = Players.LocalPlayer
@@ -23,7 +29,13 @@ local selected: Model? = nil
 local ghostCell: Vector3? = nil
 local battle = workspace:WaitForChild("V1Battle")
 
+Juice.watchEnemies(battle:WaitForChild("Enemies"))
+
 local function send(t) remotes.Request:FireServer(t) end
+task.delay(2, function() -- device report (analytics only; server sanitises, never used for gameplay); delayed past the request rate limit
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.zero
+	send({ type = "device", dev = { touch = UIS.TouchEnabled, kb = UIS.KeyboardEnabled, pad = UIS.GamepadEnabled, vr = UIS.VREnabled, w = vp.X, h = vp.Y } })
+end)
 local hud
 local function setPlacing(id)
 	placing = if id == placing then nil else id
@@ -37,19 +49,41 @@ end
 
 hud = Hud.new({
 	onBuild = setPlacing,
+	onLeave = function() send({ type = "leave" }) end,
+	onFeedback = function(text) send({ type = "feedback", text = text }) end,
+	onTut = function(step) send({ type = "tut", step = step }) end,
+	onFelt = function(v, at) send({ type = "felt", v = v, at = at }) end,
 	onVote = function(i) hud:setVote(i); send({ type = "vote", index = i }) end,
 	onHost = function()
 		local p = hud.last and hud.last.phase
 		send({ type = if p == "Lobby" then "start" elseif p == "Preparation" then "nextWave" else "restart" })
 	end,
+	onMode = function()
+		local cur = hud.last and hud.last.mode or Config.DEFAULT_MODE
+		local i = table.find(Config.MODE_ORDER, cur) or 1
+		send({ type = "setMode", mode = Config.MODE_ORDER[i % #Config.MODE_ORDER + 1] })
+	end,
 	onSpeed = function() send({ type = "setSpeed", speed = cycle(Config.MATCH.speeds, hud.last.speed) }) end,
-	onUpgrade = function() if selected then send({ type = "upgrade", id = selected:GetAttribute("TowerId") }) end end,
+	onUpgrade = function()
+		if not selected then return end
+		local id, opts = selected:GetAttribute("TowerId"), selected:GetAttribute("PerkOptions") or ""
+		if opts == "" then send({ type = "upgrade", id = id }); return end
+		hud.perkFor = selected
+		hud:showPerks(opts, function(perk) send({ type = "upgrade", id = id, perk = perk }) end)
+	end,
 	onSell = function() if selected then send({ type = "sell", id = selected:GetAttribute("TowerId") }) end end,
 	onTarget = function()
 		if selected then send({ type = "target", id = selected:GetAttribute("TowerId"), mode = cycle(Config.TARGETING, selected:GetAttribute("Targeting")) }) end
 	end,
 	onCamera = function() CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end,
+	onDare = function() send({ type = "dare" }) end,
+	onOverdrive = function() if selected then send({ type = "overdrive", id = selected:GetAttribute("TowerId") }) end end,
 })
+-- Q = Overdrive the selected tower (Config.FUN.overdrive)
+ContextActionService:BindAction("V1Overdrive", function(_, st)
+	if st == Enum.UserInputState.Begin and selected then send({ type = "overdrive", id = selected:GetAttribute("TowerId") }) end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.Q)
 local onHeroFx = HeroControls.start(send)
 remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
 
@@ -60,7 +94,7 @@ end, false, Enum.KeyCode.Tab, Enum.KeyCode.ButtonY)
 ContextActionService:BindAction("V1Cancel", function(_, state)
 	if state == Enum.UserInputState.Begin then setPlacing(placing) ; selected = nil; hud:select(nil) end
 	return Enum.ContextActionResult.Pass
-end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
+end, false, Enum.KeyCode.Q, Enum.KeyCode.Escape, Enum.KeyCode.ButtonB)
 
 -- Ghost + range ring (presentation)
 local ghost = Instance.new("Part")
@@ -81,6 +115,15 @@ local function towerPositions()
 	local out = {}
 	for _, m in battle.Towers:GetChildren() do if m.PrimaryPart then table.insert(out, m.PrimaryPart.Position) end end
 	return out
+end
+
+-- Input.Position excludes the top-bar inset, ViewportPointToRay includes it: the old code placed ~36px off from the ghost.
+local GuiService = game:GetService("GuiService")
+local function viewportPos(input: InputObject): Vector2
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseMovement then
+		return UIS:GetMouseLocation()
+	end
+	return Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
 end
 
 local function floorPoint(x: number, y: number): Vector3?
@@ -134,27 +177,52 @@ UIS.InputEnded:Connect(function(input)
 	downPos = nil
 	if d > Config.CAMERA.tapMaxMovePx then return end
 	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-	if placing then
+	local vp = viewportPos(input)
+	local ray = workspace.CurrentCamera:ViewportPointToRay(vp.X, vp.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600)
+	local m = hit and hit.Instance:FindFirstAncestorOfClass("Model")
+	local towerHit = if m and m:GetAttribute("IsTower") then m else nil
+	-- Tapping an existing tower always works: it leaves placement mode and selects that tower (no need to cancel first).
+	if placing and not towerHit then
 		local before = ghostCell
-		moveGhost(input.Position.X, input.Position.Y)
+		moveGhost(vp.X, vp.Y)
 		-- touch: first tap previews, second tap on the same cell confirms. Mouse: click confirms the hovered cell.
 		if ghostCell and (UIS.MouseEnabled and not UIS.TouchEnabled or before == ghostCell) then
+			local ok = Placement.validate(ghostCell.X, ghostCell.Z, towerPositions())
 			send({ type = "place", id = placing, x = ghostCell.X, z = ghostCell.Z })
+			-- After a valid placement, leave placement mode so the next tap selects or builds something else.
+			-- Hold Shift (mouse) to keep placing the same tower. An invalid tap stays armed so the player can retry.
+			if ok and not UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
+				ghostCell = nil
+				setPlacing(placing)
+			end
 		end
 		return
 	end
-	local ray = workspace.CurrentCamera:ViewportPointToRay(input.Position.X, input.Position.Y)
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600)
-	local m = hit and hit.Instance:FindFirstAncestorOfClass("Model")
-	selected = if m and m:GetAttribute("IsTower") then m else nil
+	if placing then setPlacing(placing) end
+	selected = towerHit
 	hud:select(selected)
 end)
 
 -- Server effects (presentation only)
 remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
-	if kind == "toast" then hud:toast(a); return end
+	if kind == "toast" then
+		hud:toast(a)
+		local low = string.lower(a)
+		if string.find(low, "stolen") or string.find(low, "core lost") or string.find(low, "boss wave") or string.find(low, "siege breaker") then Juice.sfx("alarm")
+		elseif string.find(low, "cleared") or string.find(low, "gilded") or string.find(low, "recovered") or string.find(low, "early call") or string.find(low, "dare accepted") then Juice.sfx("reward") end
+		return
+	end
+	if kind == "combo" then hud:combo(a, b); Juice.sfx("reward"); return end -- a = combo count, b = cash bonus
+	if kind == "pop" then -- kill: a = position, b = text, color = tint, radius = burst size
+		Juice.sfx(if string.sub(b, 1, 1) == "+" then "kill" elseif b == "SHATTER" then "frost" else "reward")
+		Juice.pop(a, b, color)
+		if radius and radius > 0 then Juice.burst(a, color, radius) end
+		return
+	end
 	if kind == "charge" then onHeroFx(kind, a); return end
 	if kind == "telegraph" then -- boss attack warning: red ring that fills over the windup (a = pos, b = radius, color = seconds)
+		Juice.sfx("boom")
 		local r, secs = b, color
 		local ringT = Instance.new("Part")
 		ringT.Anchored, ringT.CanCollide, ringT.CanQuery, ringT.CanTouch = true, false, false, false
@@ -167,6 +235,8 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 		return
 	end
 	if kind ~= "shot" then return end
+	if radius and radius > 0 then Juice.sfx("blast")
+	elseif color == Config.TOWERS.frost_deep.beam or color == Config.TOWERS.frost_mark.beam then Juice.sfx("frost") end
 	local len = (b - a).Magnitude
 	local beam = Instance.new("Part")
 	beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CanTouch = true, false, false, false
@@ -183,3 +253,26 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 		Debris:AddItem(blast, 0.15)
 	end
 end)
+
+-- Hero Inspire aura ring (Config.FUN.valor): faint gold disc under the local hero showing which towers it speeds up.
+do
+	local auraRing
+	RunService.RenderStepped:Connect(function()
+		local rad = player:GetAttribute("AuraRadius") or 0
+		local c = player.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if rad <= 0 or not r then
+			if auraRing then auraRing.Transparency = 1 end
+			return
+		end
+		if not auraRing then
+			auraRing = Instance.new("Part")
+			auraRing.Name, auraRing.Anchored, auraRing.CanCollide, auraRing.CanQuery, auraRing.CanTouch = "AuraRing", true, false, false, false
+			auraRing.Shape, auraRing.Material, auraRing.Color, auraRing.CastShadow = Enum.PartType.Cylinder, Enum.Material.Neon, Color3.fromRGB(255, 215, 90), false
+			auraRing.Parent = workspace
+		end
+		auraRing.Size = Vector3.new(0.1, rad * 2, rad * 2)
+		auraRing.Transparency = 0.85
+		auraRing.CFrame = CFrame.new(r.Position.X, 0.15, r.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+	end)
+end

@@ -24,25 +24,39 @@ local function acquire(typeName)
 end
 
 local function release(e)
-	for _, c in e.part:GetChildren() do if c.Name == "CoreOrb" then c:Destroy() end end
+	for _, c in e.part:GetChildren() do if c.Name == "CoreOrb" or c.Name == "Gild" then c:Destroy() end end
+	e.part:SetAttribute("Gilded", nil)
 	e.part.Parent = nil
 	e.part:SetAttribute("EnemyId", nil)
 	table.insert(pools[e.type], e.part)
 	e.part = nil
 end
 
-function EnemyService.spawn(typeName: string, hpMult: number)
+--- gilded: Config.FUN.gilded variant (same enemy type, gold, faster, tougher, bigger bounty). Decided by MatchService.
+--- dare: optional { speed, armour } from the accepted Wave Dare (Config.FUN.dare).
+function EnemyService.spawn(typeName: string, hpMult: number, gilded: boolean?, dare)
 	local def = Config.ENEMIES[typeName]
+	local G = Config.FUN.gilded
 	nextId += 1
 	local part = acquire(typeName)
+	part.Color, part.Material = if gilded then G.color else def.color, if gilded then Enum.Material.Neon else Enum.Material.Plastic
+	if gilded then
+		part:SetAttribute("Gilded", true)
+		local light = Instance.new("PointLight")
+		light.Name, light.Color, light.Range, light.Brightness = "Gild", G.color, 12, 2
+		light.Parent = part
+		hpMult *= G.hpMult
+	end
 	local pos, seg = Route.at(0)
 	part.Position = pos + Vector3.new(0, def.size.Y / 2, 0)
 	part:SetAttribute("EnemyId", nextId)
+	part:SetAttribute("Hp", 1)
 	part.Parent = folder
 	local hp = def.hp * hpMult
 	local e = { id = nextId, type = typeName, def = def, hp = hp, maxHp = hp, dist = 0, seg = seg, part = part,
 		pos = pos, slowPct = 0, slowUntil = 0, markUntil = 0, dead = false,
-		stunUntil = 0, stunImmuneUntil = 0, blockedUntil = 0, bodyBlockReadyAt = 0, carrier = false, carryExpires = 0 }
+		stunUntil = 0, stunImmuneUntil = 0, blockedUntil = 0, bodyBlockReadyAt = 0, carrier = false, carryExpires = 0,
+		chillUntil = 0, gilded = gilded or false, gildSpeed = (if gilded then G.speedMult else 1) * (dare and dare.speed or 1), armourAdd = dare and dare.armour or 0 } -- own field: BossService drums reset speedMult
 	table.insert(EnemyService.active, e)
 	Telemetry.enemyCount(#EnemyService.active)
 	return e
@@ -68,9 +82,20 @@ function EnemyService.tick(dt: number)
 			local blocked = now < e.stunUntil
 			if EnemyService.contact and EnemyService.contact(e, dt, now) then blocked = true end
 			local slow = if now < e.slowUntil then e.slowPct else 0
-			local step = e.def.speed * (1 - slow) * (e.speedMult or 1) * dt
-			if now < (e.holdUntil or 0) then blocked = true end
+			local step = e.def.speed * (1 - slow) * (e.speedMult or 1) * (e.gildSpeed or 1) * dt
+			local held = now < (e.holdUntil or 0) -- boss's own windup stance
+			if held then blocked = true end
 			if e.def.boss then
+				local st = Config.BOSS.stuck
+				if st and blocked and not held then -- stuck detection (hero wall): no progress for st.seconds -> shoulder forward
+					e.stuckSince = e.stuckSince or now
+					if now - e.stuckSince >= st.seconds then
+						e.dist = math.min(e.dist + st.push, Route.length - 0.5)
+						e.stuckSince, e.shoved = nil, true -- BossService toasts it
+					end
+				else
+					e.stuckSince = nil
+				end
 				local ahead = Route.at(math.min(e.dist + 2, Route.length))
 				local f = Vector3.new(ahead.X - e.pos.X, 0, ahead.Z - e.pos.Z)
 				if f.Magnitude > 0.01 then e.facing = f.Unit end
@@ -125,8 +150,9 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 		local to = Vector3.new(fromPos.X - e.pos.X, 0, fromPos.Z - e.pos.Z)
 		if to.Magnitude > 0.1 and to.Unit:Dot(e.facing) > Config.BOSS.shield.arcDot then amount *= (1 - Config.BOSS.shield.reduction) end
 	end
-	amount = math.max(1, amount - e.def.armour)
+	amount = math.max(1, amount - e.def.armour - (e.armourAdd or 0))
 	e.hp -= amount
+	e.part:SetAttribute("Hp", math.floor(math.max(0, e.hp) / e.maxHp * 20) / 20) -- 5% steps keep replication light
 	Telemetry.damage(source, amount)
 	if ownerUserId and source then
 		Telemetry.contrib(ownerUserId, if source == "hero" or source == "mount" then source .. "Damage" else "towerDamage", amount)
@@ -138,7 +164,9 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 	return amount
 end
 
-function EnemyService.applySlow(e, pct: number, seconds: number)
+--- frost = true only when a Frost tower applies it (Shatter synergy reads chillUntil).
+function EnemyService.applySlow(e, pct: number, seconds: number, frost: boolean?)
+	if frost then e.chillUntil = math.max(e.chillUntil, os.clock() + seconds) end
 	if e.def.boss then pct *= (Config.TOWERS.frost_deep.bossSlowMult) end -- consistent control resistance
 	if pct >= e.slowPct or os.clock() >= e.slowUntil then e.slowPct = pct end
 	e.slowUntil = math.max(e.slowUntil, os.clock() + seconds)
@@ -153,8 +181,11 @@ function EnemyService.stun(e, seconds: number): boolean
 	return true
 end
 
+--- A weaker mark never overwrites a stronger active one (it only extends the time, like slows).
 function EnemyService.applyMark(e, bonus: number, seconds: number)
-	e.markBonus, e.markUntil = bonus, os.clock() + seconds
+	local now = os.clock()
+	if now >= e.markUntil or bonus >= (e.markBonus or 0) then e.markBonus = bonus end
+	e.markUntil = math.max(e.markUntil, now + seconds)
 end
 
 function EnemyService.clear()

@@ -26,4 +26,22 @@ function Placement.validate(x: number, z: number, towerPositions): (boolean, str
 	return true, nil
 end
 
+--- Line of sight on the XZ plane: true if the segment a->b crosses any obstacle box (slab test). Obstacles are taller than towers.
+function Placement.blocked(a: Vector3, b: Vector3): boolean
+	if not Config.LOS.enabled then return false end
+	local dx, dz = b.X - a.X, b.Z - a.Z
+	for _, o in Config.OBSTACLES do
+		local t0, t1 = 0, 1
+		local function slab(p, d, lo, hi)
+			if math.abs(d) < 1e-6 then return p >= lo and p <= hi end
+			local ta, tb = (lo - p) / d, (hi - p) / d
+			if ta > tb then ta, tb = tb, ta end
+			t0, t1 = math.max(t0, ta), math.min(t1, tb)
+			return t0 <= t1
+		end
+		if slab(a.X, dx, o.center.X - o.size.X / 2, o.center.X + o.size.X / 2) and slab(a.Z, dz, o.center.Z - o.size.Z / 2, o.center.Z + o.size.Z / 2) then return true end
+	end
+	return false
+end
+
 return Placement

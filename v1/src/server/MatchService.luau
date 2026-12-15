@@ -13,7 +13,11 @@ local Core = require(script.Parent.CoreService)
 local Draft = require(script.Parent.DraftService)
 local Mods = require(script.Parent.Modifiers)
 local Profile = require(script.Parent.ProfileService)
+local Analytics = require(script.Parent.Analytics)
+local devices = {} -- userId -> client-reported device; noted into each match record at match start
 local Rejoin = require(script.Parent.RejoinService)
+local Handoff = require(script.Parent.HandoffService)
+local Alpha = require(script.Parent.AlphaService)
 local HttpService = game:GetService("HttpService")
 
 local M = Config.MATCH
@@ -23,7 +27,10 @@ local remotes
 
 local function newState()
 	s = { matchId = HttpService:GenerateGUID(false), phase = "Lobby", wave = 0, cash = M.startCash, seed = math.random(1, 1000000), adj = 0, waveDefeats0 = 0, speed = 1, phaseEnd = 0,
-		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "" }
+		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "",
+		combo = 0, comboLast = 0, bestCombo = 0, comboCash = 0, earlyCash = 0, gildedKills = 0,
+		dareOffer = nil, dareAccepted = false, dare = nil, daresTaken = 0, daresFlawless = 0, odReady = {},
+		mode = s.mode or Config.DEFAULT_MODE } -- mode survives restart (host's last pick)
 end
 
 local function stat(uid)
@@ -40,11 +47,18 @@ end
 
 local function buildQueue(wave)
 	local q = {}
-	for _, g in Config.WAVES[wave] do
+	for _, g in Config.waveGroups(wave) do
 		local count = g[2]
 		-- Director scales regular groups only; boss groups are never touched (fundamental mechanics stay fixed)
 		if Config.DIRECTOR.enabled and not Config.ENEMIES[g[1]].boss then count = math.max(1, math.floor(count * (1 + s.adj) + 0.5)) end
 		for i = 1, count do table.insert(q, { type = g[1], gap = g[3] }) end
+	end
+	local G = Config.FUN.gilded -- maybe turn one regular enemy gold (seeded per match and wave: the same for everyone, replayable)
+	local rng = Random.new(s.seed + wave * 7919)
+	if G.enabled and wave >= G.fromWave and rng:NextNumber() < G.chance then
+		local regular = {}
+		for i, item in q do if not Config.ENEMIES[item.type].boss then table.insert(regular, i) end end
+		if #regular > 0 then q[regular[rng:NextInteger(1, #regular)]].gilded = true end
 	end
 	return q
 end
@@ -60,40 +74,108 @@ local function directorEval(wave: number, clearSeconds: number, leaks: number)
 	Telemetry.event("director", { afterWave = wave, adj = s.adj, stress = stress, enabled = D.enabled })
 end
 
-local function enterPrep()
-	s.phase = "Preparation"
-	s.phaseEnd = os.clock() + M.prepSeconds / s.speed -- wave speed affects prep duration only
+local function waveHasBoss(wave)
+	for _, g in Config.waveGroups(wave) do if Config.ENEMIES[g[1]].boss then return true end end
+	return false
 end
 
-local function waveHasBoss(wave)
-	for _, g in Config.WAVES[wave] do if Config.ENEMIES[g[1]].boss then return true end end
-	return false
+local function enterPrep()
+	TowerService.limit = Config.towerLimit(s.wave, s.party or 1)
+	s.phase = "Preparation"
+	-- Wave Dare offer for the coming wave (seeded: same offer for everyone, replayable). Never on boss waves.
+	local DR = Config.FUN.dare
+	s.dare, s.dareAccepted, s.dareOffer = nil, false, nil
+	TowerService.rangeMult = 1
+	if DR.enabled and s.wave >= DR.fromWave and not waveHasBoss(s.wave) then
+		s.dareOffer = DR.list[Random.new(s.seed + s.wave * 104729):NextInteger(1, #DR.list)]
+	end
+	TowerService.undoTag = s.wave -- free undo window opens
+	TowerService.resync()
+	s.phaseEnd = os.clock() + M.prepSeconds / s.speed -- wave speed affects prep duration only
 end
 
 local function startWave()
 	s.phase = "WaveActive"
 	if waveHasBoss(s.wave) then s.speed = 1 end -- boss waves always run at normal speed
 	s.queue = buildQueue(s.wave)
+	s.dare = if s.dareAccepted then s.dareOffer else nil
+	TowerService.rangeMult = if s.dare then s.dare.range or 1 else 1
+	TowerService.undoTag = nil -- free undo window closes
+	TowerService.resync()
+	if s.dare then
+		s.daresTaken += 1
+		Telemetry.count("dareAccepted")
+		Telemetry.note("dare", { id = s.dare.id, wave = s.wave })
+	end
 	s.nextSpawn = os.clock() + 1
 	s.waveStart, s.waveLeaks, s.waveDefeats0 = os.clock(), 0, Hero.defeats
 	Telemetry.waveStart(s.wave, s.cash, M.cores - Core.lost)
+	local names, seen = {}, {}
+	for _, g in Config.waveGroups(s.wave) do if not seen[g[1]] then seen[g[1]] = true; table.insert(names, g[1]) end end
+	remotes.Fx:FireAllClients("toast", (if waveHasBoss(s.wave) then "BOSS WAVE " else "Wave ") .. s.wave .. ": " .. table.concat(names, ", ") .. " incoming")
 end
 
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	if phase ~= "Victory" then Telemetry.waveEnd(s.cash, M.cores - Core.lost) end -- Victory already logged its wave end
+	Telemetry.setContext({ coresLeft = M.cores - Core.lost, cashLeft = s.cash, towersAlive = #TowerService.towers,
+		bestCombo = s.bestCombo, comboCash = s.comboCash, earlyCash = s.earlyCash, gildedKills = s.gildedKills,
+		daresTaken = s.daresTaken, daresFlawless = s.daresFlawless })
 	Telemetry.endMatch(phase, s.reason)
+	for uid in Rejoin.slots do Handoff.clearRejoin(uid) end -- match over: nothing left to rejoin
+	Rejoin.slots = {}
 	s.clearEnemies = true -- cleared next tick (end_ can run inside the enemy tick loop)
 	local won = phase == "Victory"
 	if reason == "Host left" then return end -- abandoned matches pay nothing
-	local scale = Config.DIFFICULTY[Config.MATCH_DIFFICULTY] * (if won then 1 else Config.PARTIAL_REWARD)
-	for _, pl in Players:GetPlayers() do Profile.grant(pl.UserId, s.matchId, scale, won) end -- idempotent by matchId
+	local cleared = if won then s.wave else math.max(s.wave - 1, 0)
+	local mult = if won then 1 else Config.PARTIAL_REWARD
+	local MD = Config.MODES[s.mode]
+	if MD.winAtWave then -- Endless: judged by waves cleared, not by surviving to wave 100
+		won = cleared >= MD.winAtWave
+		mult = if won then math.min(MD.maxScale, 1 + MD.bonusPer10 * ((cleared - MD.winAtWave) // 10)) else Config.PARTIAL_REWARD
+	end
+	local scale = Config.DIFFICULTY[Config.MATCH_DIFFICULTY].reward * mult
+	local info = { seconds = os.clock() - (s.startedAt or os.clock()), wavesCleared = cleared, mode = s.mode }
+	for _, pl in Players:GetPlayers() do
+		local st = s.stats[pl.UserId]
+		local tp = Telemetry.players()[pl.UserId] or {}
+		local score = (tp.towerDamage or 0) + (tp.heroDamage or 0) + (tp.mountDamage or 0) + (tp.wallSeconds or 0) * Config.CONTRIB.wallSecond + (tp.rallyBuffs or 0) * Config.CONTRIB.rallyBuff
+		info.participated = st ~= nil and score >= Config.ECON.minContribution -- AFK / token-effort players are never paid
+		local ok, why = Profile.grant(pl.UserId, s.matchId, scale, won, info) -- idempotent by matchId
+		if not ok then print(`[V1Econ] no pay user={pl.UserId}: {why}`) end
+	end
+end
+
+--- Team kill combo (Config.FUN.combo): kills close together chain; every `step` kills pays a growing bonus.
+local function comboKill(pos)
+	local CB = Config.FUN.combo
+	if not CB.enabled then return end
+	local now = os.clock()
+	s.combo = if now - s.comboLast <= CB.window then s.combo + 1 else 1
+	s.comboLast = now
+	s.bestCombo = math.max(s.bestCombo, s.combo)
+	if s.combo % CB.step == 0 then
+		local tier = math.min(s.combo // CB.step, CB.maxTier)
+		local bonus = math.floor(CB.cashPerTier * tier * (s.incomeMult or 1))
+		s.cash += bonus
+		s.comboCash += bonus
+		Telemetry.count("comboBonus")
+		remotes.Fx:FireAllClients("combo", s.combo, bonus)
+	end
 end
 
 local function onKill(e, uid, source)
-	local bounty = math.floor(e.def.bounty * Mods.get().bounty)
+	local bounty = math.floor(e.def.bounty * Mods.get().bounty * (s.incomeMult or 1) * (if e.gilded then Config.FUN.gilded.bountyMult else 1))
+	if e.gilded then
+		s.gildedKills += 1
+		Telemetry.count("gildedKill")
+		remotes.Fx:FireAllClients("toast", `Gilded {e.def.lore or e.type} caught! +{bounty}`)
+	end
+	comboKill(e.pos)
+	Hero.onKill(e.pos)
 	if e.carrier then bounty += Core.recovered(e, uid) end
 	Telemetry.kill(source, bounty)
+	remotes.Fx:FireAllClients("pop", e.pos, "+" .. bounty, if e.carrier then Color3.fromRGB(255, 220, 90) else Color3.fromRGB(255, 205, 70), if e.def.boss then 14 else 5)
 	s.cash += bounty
 	if uid then
 		local st = stat(uid)
@@ -109,11 +191,34 @@ local function onLeak(e)
 		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
 		return false
 	end
-	return Core.trySteal(e, os.clock()) -- true => it becomes a carrier; false => no stealable core, it despawns
+	if Core.trySteal(e, os.clock()) then return true end -- it becomes a carrier
+	-- could not steal (2 carriers out, or nothing stealable): the leak still costs (was free before 2026-12-15)
+	local n = Config.CORE.overflowLeakCores or 0
+	if n > 0 and Core.lose(n, nil, "leak") and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+	return false
 end
 
 local function onCarrierEnd(e, how)
 	if Core.lose(1, e, how) and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+end
+
+--- One plain "what went wrong / what to try" line from measured leaks, tower mix and unspent cash (handout section 9).
+local function coachTip(won)
+	local lb, mix = Telemetry.leakBy(), {}
+	for _, t in TowerService.towers do
+		local fam = Config.TOWERS[t.defId] and Config.TOWERS[t.defId].family
+		if fam then mix[fam] = (mix[fam] or 0) + 1 end
+	end
+	local worst, n = nil, 0
+	for k, v in lb do if v > n then worst, n = k, v end end
+	if s.cash >= 300 and not won then return `You ended with {s.cash} unspent cash. Spend it on towers or upgrades before the next wave.` end
+	if worst == "SiegeWarden" then return "The boss got through. Frost slows it hard and Siege hits it for extra damage. Stand your hero in its path." end
+	if worst == "Brute" and (mix.Siege or 0) == 0 then return "Brutes (armoured) leaked and you have no Siege towers. Add a Demolisher or Marksman." end
+	if worst == "Runner" and (mix.Frost or 0) == 0 then return "Runners got past. A Frost tower slows them, or Rapid Volley covers the start of the road." end
+	if worst == "Grunt" then return "Grunts leaked in numbers. Splash (Cluster Shot) clears packs; spread towers along the whole road." end
+	if won and M.cores - Core.lost >= M.cores then return "Perfect defence. Try a different tower mix or fewer towers for a harder run." end
+	if #TowerService.towers < TowerService.limit - 4 then return `You used {#TowerService.towers} of {TowerService.limit} tower slots. More towers means more coverage.` end
+	return "Upgrade towers near the gate and keep the hero on the busiest stretch."
 end
 
 local function results()
@@ -131,18 +236,32 @@ local function results()
 			kills = (s.stats[uid] and s.stats[uid].kills) or 0, towers = (s.stats[uid] and s.stats[uid].towersBuilt) or 0 })
 	end
 	for _, r in out do r.share = if total > 0 then math.round(r.score / total * 100) else 0 end
-	return { players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
-		goal = Config.NEXT_GOAL }
+	return { daresTaken = s.daresTaken, daresFlawless = s.daresFlawless, bestCombo = s.bestCombo, comboCash = s.comboCash, earlyCash = s.earlyCash, gildedKills = s.gildedKills, players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
+		tip = coachTip(s.phase == "Victory"), goal = Config.NEXT_GOAL }
+end
+
+--- userIds playing on a temporary (never saved) profile: storage down, or the previous server held the save > 20 s. Shown as a warning.
+local function unsavedIds()
+	local out = {}
+	for _, pl in Players:GetPlayers() do
+		local p = Profile.loaded[pl.UserId]
+		if p and p.temporary then table.insert(out, pl.UserId) end
+	end
+	return out
 end
 
 local function snapshot()
 	local now = os.clock()
 	return {
-		phase = s.phase, wave = s.wave, waves = M.waves, cash = s.cash, cores = M.cores - Core.lost, maxCores = M.cores,
+		phase = s.phase, wave = s.wave, waves = Config.MODES[s.mode].waves, mode = s.mode, cash = s.cash, cores = M.cores - Core.lost, maxCores = M.cores,
 		carriers = #Core.carriers, carrierLeft = Core.carrierLeft(now), draft = Draft.snapshot(now), adj = s.adj,
 		speed = s.speed, timeLeft = if s.phase == "Preparation" then math.max(0, s.phaseEnd - now) else 0,
 		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers,
-		maxTowers = M.maxTowers, reason = s.reason,
+		maxTowers = TowerService.limit, reason = s.reason, unsaved = unsavedIds(),
+		dare = if s.dareOffer and s.phase == "Preparation" then { name = s.dareOffer.name, desc = s.dareOffer.desc, accepted = s.dareAccepted, pay = Config.FUN.dare.payMult } else nil,
+		daring = if s.dare and s.phase == "WaveActive" then s.dare.name else nil,
+		combo = if now - s.comboLast <= Config.FUN.combo.window then s.combo else 0, bestCombo = s.bestCombo,
+		earlyBonus = if Config.FUN.earlyCall.enabled and s.phase == "Preparation" then math.floor(math.max(0, s.phaseEnd - now) * s.speed * Config.FUN.earlyCall.perSecond * (s.incomeMult or 1)) else 0,
 		results = if s.phase == "Victory" or s.phase == "Defeat" then results() else nil,
 	}
 end
@@ -153,6 +272,7 @@ local function reset()
 	Draft.reset()
 	Mods.reset()
 	TowerService.clear()
+	TowerService.rangeMult, TowerService.undoTag = 1, nil
 	Hero.reset()
 	NPC.reset()
 	newState()
@@ -169,11 +289,29 @@ function Match.init(r)
 			s.hostId = first and first.UserId or nil
 		end
 	end
+	Handoff.onFailed = function(p, msg) remotes.Fx:FireClient(p, "toast", msg) end
+	task.spawn(Handoff.loadServerTicket) -- reserved Battle server: party ticket from MemoryStore (no-op in Studio)
 	Players.PlayerAdded:Connect(function(p)
 		local live = s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat"
+		local verdict, ticket = Handoff.checkJoin(p, live and Rejoin.canRejoin(p.UserId)) -- may wait briefly for the ticket
+		if not p.Parent then return end
+		if verdict == "kingdom" then
+			Handoff.returnToKingdom({ p }) -- arrived without a reserved server: battles start from the Kingdom
+			task.delay(20, function() if p.Parent then p:Kick("Battles start from the Kingdom. Please rejoin the game.") end end)
+			return
+		elseif verdict == "reject" then
+			p:Kick("This battle belongs to another party.")
+			return
+		end
+		live = s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" -- phase may have moved while waiting
 		if live and not Rejoin.onJoin(p) then
 			p:Kick("Match in progress. Join the next one.") -- only slot holders may enter a live match
 			return
+		end
+		if live then Handoff.clearRejoin(p.UserId) end
+		if ticket and s.phase == "Lobby" then -- Kingdom handoff: the ticket names the host and the mode
+			if Players:GetPlayerByUserId(ticket.hostUserId) then s.hostId = ticket.hostUserId end
+			if type(ticket.mode) == "string" and Config.MODES[ticket.mode] then s.mode = ticket.mode end
 		end
 		claimHost()
 	end)
@@ -182,6 +320,7 @@ function Match.init(r)
 			end_("Defeat", "Host left") -- no host migration in V1
 		elseif s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
 			Rejoin.onLeave(p, false) -- non-host: slot held 90 s; towers keep their owner id
+			Handoff.markRejoin(p.UserId) -- lets the Kingdom offer "Rejoin battle" for the same window
 		end
 	end)
 	claimHost()
@@ -202,16 +341,28 @@ function Match.tick(dt)
 	elseif s.phase == "WaveActive" then
 		if #s.queue > 0 and now >= s.nextSpawn then
 			local item = table.remove(s.queue, 1)
-			EnemyService.spawn(item.type, s.hpMult)
+			EnemyService.spawn(item.type, s.hpMult * Config.waveHp(s.wave) * (if s.dare then s.dare.hp or 1 else 1), item.gilded, s.dare)
+			if item.gilded then
+				Telemetry.count("gildedSpawn")
+				remotes.Fx:FireAllClients("toast", `A GILDED {Config.ENEMIES[item.type].lore or item.type} appeared! Kill it for x{Config.FUN.gilded.bountyMult} cash`)
+			end
 			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
 		elseif #s.queue == 0 and EnemyService.count() == 0 then
-			s.cash += math.floor((M.waveClearBase + M.waveClearPerWave * s.wave) * Mods.get().clearBonus)
+			local DR = Config.FUN.dare
+			local flawless = s.waveLeaks == 0
+			local dareMult = if s.dare then DR.payMult * (if flawless then 1 + DR.flawlessBonus else 1) else 1
+			local pay = math.floor((M.waveClearBase + M.waveClearPerWave * s.wave) * Mods.get().clearBonus * (s.incomeMult or 1) * dareMult)
+			s.cash += pay
+			if s.dare and flawless then s.daresFlawless += 1; Telemetry.count("dareFlawless") end
+			remotes.Fx:FireAllClients("toast", `Wave {s.wave} cleared! +{pay} cash` .. (if s.dare then `  (Dare: {s.dare.name} x{dareMult})` else "") .. (if flawless then "  FLAWLESS" else ""))
+			s.dare = nil
+			TowerService.rangeMult = 1
 			Telemetry.waveEnd(s.cash, M.cores - Core.lost)
-			if s.wave >= M.waves then
+			if s.wave >= Config.MODES[s.mode].waves then
 				end_("Victory", "")
 			else
 				directorEval(s.wave, now - s.waveStart, s.waveLeaks)
-				if M.draftWaves[s.wave] then
+				if Config.MODES[s.mode].draftWaves[s.wave] then
 					s.phase = "Draft" -- separate sub-phase; does not consume the preparation window
 					Draft.begin(s.seed, s.wave, now)
 				else
@@ -249,8 +400,21 @@ function Match.request(p, d)
 	if t == "start" then
 		if isHost(p) and s.phase == "Lobby" then
 			s.wave = 1
-			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+			s.startedAt = os.clock()
+			local D = Config.DIFFICULTY[Config.MATCH_DIFFICULTY]
+			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)] * D.hp
+			s.incomeMult = M.partyIncomeMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+			s.party = math.clamp(#Players:GetPlayers(), 1, 4)
+			s.cash = math.floor(M.startCash * s.incomeMult * D.startCash)
 			Telemetry.beginMatch()
+			for _, pl in Players:GetPlayers() do if devices[pl.UserId] then Telemetry.note("device", devices[pl.UserId]) end end
+			for _, pl in Players:GetPlayers() do -- Kingdom gear in use (Blacksmith/Stable sidegrades), for balance checks
+				local prof = Profile.loaded[pl.UserId]
+				local _, w = Config.gearFor(prof, "weapon")
+				local _, tk = Config.gearFor(prof, "tack")
+				Telemetry.note("gear", { uid = pl.UserId, w = w, t = tk })
+			end
+			Telemetry.setContext({ build = Config.ALPHA.build, difficulty = Config.MATCH_DIFFICULTY, hpMult = s.hpMult, incomeMult = s.incomeMult, startCash = s.cash, maxTowers = Config.towerLimit(1, s.party), mode = s.mode })
 			Mods.reset()
 			Core.reset()
 			Draft.reset()
@@ -259,7 +423,36 @@ function Match.request(p, d)
 			enterPrep()
 		end
 	elseif t == "nextWave" then
-		if isHost(p) and s.phase == "Preparation" then startWave() end
+		if isHost(p) and s.phase == "Preparation" then
+			local EC = Config.FUN.earlyCall -- unused prep time (in game seconds) becomes team cash
+			local bonus = if EC.enabled then math.floor(math.max(0, s.phaseEnd - os.clock()) * s.speed * EC.perSecond * (s.incomeMult or 1)) else 0
+			if bonus > 0 then
+				s.cash += bonus
+				s.earlyCash += bonus
+				Telemetry.count("earlyCall")
+				remotes.Fx:FireAllClients("toast", `Early call! +{bonus} cash`)
+			end
+			startWave()
+		end
+	elseif t == "dare" then -- host toggles the offered Wave Dare during Preparation
+		if isHost(p) and s.phase == "Preparation" and s.dareOffer then
+			s.dareAccepted = not s.dareAccepted
+			remotes.Fx:FireAllClients("toast", if s.dareAccepted then `Dare accepted: {s.dareOffer.name}. Wave pay x{Config.FUN.dare.payMult}` else "Dare declined")
+		end
+	elseif t == "overdrive" then -- any player, one charge each, during a wave
+		local OD = Config.FUN.overdrive
+		if OD.enabled and s.phase == "WaveActive" and type(d.id) == "number" then
+			local now = os.clock()
+			if now < (s.odReady[p.UserId] or 0) then
+				reply(p, false, `Overdrive recharging: {math.ceil(s.odReady[p.UserId] - now)}s`)
+			elseif TowerService.overdrive(d.id) then
+				s.odReady[p.UserId] = now + OD.cooldown
+				p:SetAttribute("CdOverdrive", workspace:GetServerTimeNow() + OD.cooldown)
+				Telemetry.count("overdrive")
+			end
+		elseif OD.enabled and s.phase ~= "WaveActive" then
+			reply(p, false, "Overdrive works during a wave")
+		end
 	elseif t == "vote" then
 		if s.phase == "Draft" then Draft.vote(p.UserId, d.index) end
 	elseif t == "setSpeed" then
@@ -267,11 +460,17 @@ function Match.request(p, d)
 	elseif t == "place" and building then
 		if type(d.id) == "string" then
 			local ok, why = TowerService.place(p.UserId, d.id, d.x, d.z, spend)
-			if ok then stat(p.UserId).towersBuilt += 1 end
+			if ok then
+				stat(p.UserId).towersBuilt += 1
+				Telemetry.count("towersPlaced")
+				Telemetry.note("towerPlaced", { id = d.id, wave = s.wave, n = #TowerService.towers, cash = s.cash })
+			end
 			reply(p, ok, why)
 		end
+	elseif t == "place" and s.phase == "Lobby" then
+		remotes.Fx:FireClient(p, "toast", "Press START MATCH first, then place towers")
 	elseif t == "upgrade" and building and type(d.id) == "number" then
-		reply(p, TowerService.upgrade(p.UserId, d.id, spend))
+		reply(p, TowerService.upgrade(p.UserId, d.id, spend, if type(d.perk) == "string" then d.perk else nil))
 	elseif t == "sell" and building and type(d.id) == "number" then
 		if towerOwnerOrHost(p, d.id) then
 			TowerService.sell(d.id, function(v) s.cash += v end)
@@ -280,6 +479,27 @@ function Match.request(p, d)
 		if towerOwnerOrHost(p, d.id) then TowerService.setTargeting(d.id, d.mode) end
 	elseif heroOk and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
 		Hero.request(p, d)
+	elseif t == "admin" then
+		local ok, msg = Profile.admin(p, d.cmd, d.userId)
+		remotes.Fx:FireClient(p, "toast", msg)
+	elseif t == "felt" then -- one-tap "how did that feel" survey (data collector)
+		if table.find({ "bored", "right", "stressed", "unfair" }, d.v) and type(d.at) == "string" then
+			Telemetry.note("felt", { v = d.v, at = string.sub(d.at, 1, 12), wave = s.wave, cores = M.cores - Core.lost, cash = s.cash, uid = p.UserId })
+		end
+	elseif t == "tut" then -- tutorial step reached (client-reported, analytics only, never trusted for rewards)
+		if type(d.step) == "string" then Telemetry.note("tut", { step = string.sub(d.step, 1, 24), wave = s.wave, uid = p.UserId }) end
+	elseif t == "device" then -- client-reported device (analytics only, once per join)
+		local dev = Analytics.cleanDevice(d.dev)
+		if dev and not devices[p.UserId] then dev.uid = p.UserId; devices[p.UserId] = dev end
+	elseif t == "feedback" then
+		local ok, msg = Alpha.feedback(p, d.text, { phase = s.phase, wave = s.wave, cores = s.cores, cash = s.cash })
+		remotes.Fx:FireClient(p, "toast", msg)
+	elseif t == "leave" then
+		if s.phase == "Victory" or s.phase == "Defeat" then
+			if Handoff.returnToKingdom({ p }) then remotes.Fx:FireClient(p, "toast", "Returning to the Kingdom...") end
+		end
+	elseif t == "setMode" then
+		if isHost(p) and s.phase == "Lobby" and type(d.mode) == "string" and Config.MODES[d.mode] then s.mode = d.mode end
 	elseif t == "restart" then
 		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
 	end

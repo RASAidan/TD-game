@@ -12,11 +12,23 @@ local SLOW_MS = 10 -- server step slower than this is counted (spec: <10 ms avg 
 
 local m -- current match record
 
+-- Studio's log file cuts every line at ~940 chars, so records are printed as SHORT lines the collector re-joins by match id ("mid").
+local function logLine(tag: string, t)
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, t)
+	if ok then print("[" .. tag .. "] " .. string.sub(json, 1, 900)) end
+end
+local function runLine(result: string, reason: string)
+	local c = m.context or {}
+	logLine("V1Run", { mid = m.matchId, at = m.startedAt, party = m.partySize, result = result, reason = reason, dur = math.round(os.clock() - m.t0),
+		waves = #m.waves, leaks = m.leaks, peak = m.peakEnemies, build = c.build, hp = c.hpMult, cash0 = c.startCash, coresLeft = c.coresLeft,
+		cashLeft = c.cashLeft, counts = m.counts, leakBy = m.leakBy, mix = (function() local o = {} for k, v in m.byTower do o[k] = v.built end return o end)() })
+end
+
 local function fresh()
 	return {
 		matchId = HttpService:GenerateGUID(false), startedAt = os.time(), t0 = os.clock(),
 		partySize = #Players:GetPlayers(), waves = {}, events = {}, byTower = {}, players = {}, perf = {},
-		cash = { earned = 0, spent = 0, refunded = 0 }, leaks = 0, peakEnemies = 0, curWave = nil,
+		cash = { earned = 0, spent = 0, refunded = 0 }, counts = {}, notes = {}, leakBy = {}, leaks = 0, peakEnemies = 0, curWave = nil,
 	}
 end
 m = fresh()
@@ -34,9 +46,21 @@ function Telemetry.contrib(uid: number, key: string, amount: number)
 	p[key] = (p[key] or 0) + amount
 end
 function Telemetry.players() return m.players end
+function Telemetry.leakBy() return m.leakBy end
+
+--- Run context for balance analysis (build, difficulty, multipliers, final cores/cash). Merged into the summary.
+function Telemetry.setContext(t) m.context = m.context or {}; for k, v in t do m.context[k] = v end end
+
+--- Simple counters (heroModeWall, horseMounts, towersPlaced...) and timed notes (felt, tutorial steps) for the data collector.
+function Telemetry.count(key: string, n: number?) m.counts[key] = (m.counts[key] or 0) + (n or 1) end
+function Telemetry.note(kind: string, data)
+	if #m.notes < 200 then table.insert(m.notes, { t = math.round((os.clock() - m.t0) * 10) / 10, k = kind, d = data }) end
+	logLine("V1Note", { mid = m.matchId, t = math.round((os.clock() - m.t0) * 10) / 10, k = kind, d = data })
+end
 
 function Telemetry.beginMatch()
 	m = fresh()
+	m.started = true
 	Telemetry.event("matchStart", { party = m.partySize })
 end
 
@@ -56,6 +80,8 @@ function Telemetry.waveEnd(cash: number, cores: number)
 	w.clearSeconds = math.round((os.clock() - w.start) * 10) / 10
 	w.cashEnd, w.coresEnd, w.start = cash, cores, nil
 	table.insert(m.waves, w)
+	logLine("V1Wave", { mid = m.matchId, w = w.wave, leaks = w.leaks, kills = w.kills, c0 = w.cashStart, c1 = cash, k0 = w.coresStart, k1 = cores, sec = w.clearSeconds })
+	if w.wave % 5 == 0 then runLine("InProgress", "") end -- partial run line so a stopped endless match still leaves a record
 	m.curWave = nil
 	Telemetry.event("waveEnd", { wave = w.wave, seconds = w.clearSeconds, leaks = w.leaks })
 end
@@ -71,6 +97,7 @@ function Telemetry.kill(defId, bounty)
 end
 function Telemetry.leak(enemyType)
 	m.leaks += 1
+	m.leakBy[enemyType] = (m.leakBy[enemyType] or 0) + 1
 	if m.curWave then m.curWave.leaks += 1 end
 	Telemetry.event("leak", { enemy = enemyType })
 end
@@ -94,7 +121,7 @@ local function summary(result: string, reason: string)
 	return {
 		matchId = m.matchId, startedAt = m.startedAt, durationSec = math.round(os.clock() - m.t0), partySize = m.partySize,
 		result = result, reason = reason, wavesCleared = #m.waves, leaks = m.leaks, peakEnemies = m.peakEnemies,
-		cash = m.cash, byTower = m.byTower, players = m.players, waves = m.waves, perf = perf, events = m.events,
+		context = m.context, leakBy = m.leakBy, counts = m.counts, notes = m.notes, cash = m.cash, byTower = m.byTower, players = m.players, waves = m.waves, perf = perf, events = m.events,
 	}
 end
 
@@ -103,7 +130,13 @@ function Telemetry.endMatch(result: string, reason: string)
 	local s = summary(result, reason)
 	local ok, json = pcall(HttpService.JSONEncode, HttpService, s)
 	if not ok then warn("[V1Telemetry] encode failed", json); return end
-	print("[V1Telemetry] " .. json)
+	-- Output lines can be truncated when very long: print the compact record (no raw event list); DataStore keeps everything.
+	local slim = table.clone(s)
+	slim.events = nil
+	local okSlim, slimJson = pcall(HttpService.JSONEncode, HttpService, slim)
+	print("[V1Telemetry] " .. (if okSlim then slimJson else json))
+	m.ended = true
+	runLine(result, reason)
 	task.spawn(function()
 		local okStore, store = pcall(DataStoreService.GetDataStore, DataStoreService, "V1MatchSummaries")
 		if not okStore then return end
@@ -121,5 +154,10 @@ function Telemetry.endMatch(result: string, reason: string)
 end
 
 function Telemetry.current() return summary("InProgress", "") end
+
+-- Stopping Play (or the server closing) mid-match still leaves a run line.
+game:BindToClose(function()
+	if m.started and not m.ended then runLine("Stopped", "closed mid-match") end
+end)
 
 return Telemetry

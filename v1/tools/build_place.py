@@ -22,13 +22,31 @@ def folder(path, name):
         elif stem.endswith(".client"): kids.append(item("LocalScript", stem[:-7], source=s))
         else: kids.append(item("ModuleScript", stem, source=s))
     return item("Folder", name, "".join(kids))
-xml = ('<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+def folder_from(files, name):
+    kids = []
+    for f in files:
+        src, stem = f.read_text(encoding="utf-8"), f.name[:-5]
+        if stem.endswith(".server"): kids.append(item("Script", stem[:-7], source=src))
+        elif stem.endswith(".client"): kids.append(item("LocalScript", stem[:-7], source=src))
+        else: kids.append(item("ModuleScript", stem, source=src))
+    return item("Folder", name, "".join(kids))
+def place(server, client):
+    return ('<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
        'xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">'
        + item("Workspace", "Workspace") + item("Lighting", "Lighting")
        + item("ReplicatedStorage", "ReplicatedStorage", folder(root/"src"/"shared", "V1"))
-       + item("ServerScriptService", "ServerScriptService", folder(root/"src"/"server", "V1Server"))
-       + item("StarterPlayer", "StarterPlayer", item("StarterPlayerScripts", "StarterPlayerScripts", folder(root/"src"/"client", "V1Client")))
+       + item("ServerScriptService", "ServerScriptService", server)
+       + item("StarterPlayer", "StarterPlayer", item("StarterPlayerScripts", "StarterPlayerScripts", client))
        + "</roblox>")
-out = root / "Battle.rbxlx"
-out.write_text(xml, encoding="utf-8")
-print(f"Wrote {out} ({len(xml)//1024} KB)")
+def write(name, xml):
+    out = root / name
+    out.write_text(xml, encoding="utf-8")
+    print(f"Wrote {out} ({len(xml)//1024} KB)")
+
+# Battle place
+write("Battle.rbxlx", place(folder(root/"src"/"server", "V1Server"), folder(root/"src"/"client", "V1Client")))
+# Kingdom place: shared economy modules + kingdom entry/client
+srv = root/"src"/"server"
+k_server = [srv/f"{n}.luau" for n in ("ProfileService", "Analytics", "KingdomService", "TreasuryService", "HandoffService", "DebugLog", "AlphaService")] + sorted((root/"src"/"kingdom"/"server").glob("*.luau"))
+k_client = sorted((root/"src"/"kingdom"/"client").glob("*.luau")) + [root/"src"/"client"/"DebugOverlay.luau"]
+write("Kingdom.rbxlx", place(folder_from(k_server, "V1Server"), folder_from(k_client, "V1Client")))

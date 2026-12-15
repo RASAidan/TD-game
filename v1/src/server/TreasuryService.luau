@@ -12,34 +12,44 @@ local function utcDay(): number return os.time() // 86400 end
 function Treasury.status(player: Player)
 	local p = Profile.loaded[player.UserId]
 	if not p then return nil end
-	return { nextIndex = p.treasury.claims % #Config.TREASURY + 1, canClaim = p.treasury.lastDay ~= utcDay() }
+	return { canClaim = p.treasury.lastDay ~= utcDay(), lastSpin = p.treasury.lastSpin, spins = p.treasury.claims }
 end
 
-function Treasury.claim(player: Player): (boolean, string?)
+local rng = Random.new()
+local function pick(): number -- weighted, server-side only
+	local total = 0
+	for _, seg in Config.WHEEL do total += seg.w end
+	local r = rng:NextNumber() * total
+	for i, seg in Config.WHEEL do
+		r -= seg.w
+		if r <= 0 then return i end
+	end
+	return #Config.WHEEL
+end
+
+--- Daily spin: returns ok, errorMessage, segmentIndex.
+function Treasury.claim(player: Player): (boolean, string?, number?)
 	local p = Profile.loaded[player.UserId]
 	if not p then return false, "Profile not loaded" end
 	if p.temporary then return false, "Saving unavailable" end -- never grant what cannot be saved
 	local day = utcDay()
 	if p.treasury.lastDay == day then return false, "Already claimed today" end
-	local idx = p.treasury.claims % #Config.TREASURY + 1
+	local idx = pick()
 	local txId = `treasury:{day}`
-	local ok = Profile.apply(player.UserId, Config.TREASURY[idx], "treasury", txId)
+	local ok = Profile.apply(player.UserId, Config.WHEEL[idx].give, "treasury", txId)
 	if not ok then return false, "Already claimed today" end
 	p.treasury.claims += 1
 	p.treasury.lastDay = day
+	p.treasury.lastSpin = idx
 	table.insert(p.treasury.history, { day = day, index = idx })
 	if #p.treasury.history > 30 then table.remove(p.treasury.history, 1) end
 	if not Profile.save(player) then -- roll back so a failed save cannot duplicate or lose a claim
-		local neg = {}
-		for r, n in Config.TREASURY[idx] do neg[r] = -n end
-		Profile.apply(player.UserId, neg, "treasury-rollback", txId .. ":rb")
-		local ti = table.find(p.txIds, txId)
-		if ti then table.remove(p.txIds, ti) end -- allow a retry the same day
+		Profile.undo(player.UserId, txId) -- exact: removes what was applied (after clamping), frees the txId for a retry
 		p.treasury.claims -= 1
 		p.treasury.lastDay = day - 1
 		table.remove(p.treasury.history)
 		return false, "Could not save, try again"
 	end
-	return true, nil
+	return true, nil, idx
 end
 return Treasury

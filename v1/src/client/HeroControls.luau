@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CAS = game:GetService("ContextActionService")
 local player = Players.LocalPlayer
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("V1"):WaitForChild("Config"))
 
 local HeroControls = {}
 local BG = Color3.fromRGB(28, 36, 54)
@@ -24,14 +25,18 @@ function HeroControls.start(send)
 	g.Parent = player:WaitForChild("PlayerGui")
 
 	local info = Instance.new("TextLabel")
-	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(230, 36), UDim2.new(0, 12, 1, -56), BG, Color3.new(1, 1, 1)
+	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(300, 32), UDim2.new(0, 12, 0, 52), BG, Color3.new(1, 1, 1)
 	info.TextScaled, info.Font = true, Enum.Font.GothamBold
 	info.Parent = g
 	Instance.new("UITextSizeConstraint", info).MaxTextSize = 20
 	Instance.new("UICorner").Parent = info
 
 	local buttons = {}
-	for i, d in DEFS do
+	local shown = 0
+	for _, d in DEFS do
+		if Config.HERO.disabled[d.type] then continue end -- parked skills: no button, no key
+		shown += 1
+		local i = shown
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.fromOffset(84, 52)
 		b.Position = UDim2.new(1, -12 - ((i - 1) % 3) * 90, 1, -200 - math.floor((i - 1) / 3) * 58)
@@ -56,6 +61,7 @@ function HeroControls.start(send)
 		info.Text = if down then "DEFEATED - respawning"
 			else `{mode}  HP {player:GetAttribute("Hp") or 0}/{player:GetAttribute("MaxHp") or 0}`
 				.. (if mounted then `  Horse {player:GetAttribute("MountHp")}` else "")
+				.. (if player:GetAttribute("ValorLv") then `  Valor {player:GetAttribute("ValorLv")}` .. (if player:GetAttribute("ValorNext") then ` ({player:GetAttribute("Valor")}/{player:GetAttribute("ValorNext")})` else " MAX") else "")
 		for d, b in buttons do
 			local left = (player:GetAttribute(d.cd) or 0) - now
 			local text = d.label
