@@ -314,7 +314,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.0 wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.2 audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)

@@ -272,10 +272,11 @@ local function coresGone()
 			Telemetry.note("secondWind", { uid = s.swBy, wave = s.wave })
 			remotes.Fx:FireAllClients("toast", `SECOND WIND! {SW.restoreCores} cores restored. Hold the line!`)
 			task.spawn(Profile.saveId, s.swBy)
-			return
+			return true
 		end
 	end
 	end_("Defeat", "All cores lost")
+	return false
 end
 
 local function onKill(e, uid, source)
@@ -302,7 +303,7 @@ local function onLeak(e)
 	Telemetry.leak(e.type)
 	s.waveLeaks += 1
 	if e.def.boss then -- the Warden never carries; reaching the gate costs cores outright
-		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") then coresGone() end
+		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") and coresGone() then return "restart" end
 		return false
 	end
 	if Core.trySteal(e, os.clock()) then return true end -- it becomes a carrier

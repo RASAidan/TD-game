@@ -188,12 +188,14 @@ Match.request(host, { type = "nextWave" })
 run(3)
 mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" }) -- boss at the gate: 3 cores
 Core.lost = 9
-mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" })
+local swRet = mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" })
 st = snap()
+check("M18c revive sends the boss back to the start (not deleted)", swRet == "restart", tostring(swRet))
 check("M18 Second Wind used: match goes on with 3 cores", st.phase == "WaveActive" and st.cores == 3 and st.sw.used == true and Profile.loaded[2].items.secondWind == 0, st.phase .. " cores " .. st.cores)
 Core.lost = 9
-mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" })
+local wipeRet = mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" })
 st = snap()
+check("M19b a real wipe does not restart the boss", wipeRet == false, tostring(wipeRet))
 check("M19 second wipe -> Defeat", st.phase == "Defeat")
 Tel.lb = { Brute = 1 }
 check("M20 next goal on a wave-10 loss names the wave", st.results and string.find(st.results.goal, "beat wave 10", 1, true) ~= nil, st.results and st.results.goal)

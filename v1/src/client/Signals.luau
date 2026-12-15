@@ -62,9 +62,15 @@ end
 
 local function setEdges(alpha: number, tween: number?)
 	for _, e in edges do
-		e.frame.Visible = alpha < 1
-		if tween then TweenService:Create(e.frame, TweenInfo.new(tween), { BackgroundTransparency = alpha }):Play()
-		else e.frame.BackgroundTransparency = alpha end
+		if tween then -- fade out first, hide when the fade ends (hiding first made the fade invisible)
+			e.frame.Visible = true
+			local tw = TweenService:Create(e.frame, TweenInfo.new(tween), { BackgroundTransparency = alpha })
+			tw.Completed:Once(function() e.frame.Visible = e.frame.BackgroundTransparency < 1 end)
+			tw:Play()
+		else
+			e.frame.BackgroundTransparency = alpha
+			e.frame.Visible = alpha < 1
+		end
 	end
 end
 
@@ -99,7 +105,7 @@ function Signals.burst(pos: Vector3, info)
 	badge.Font, badge.TextScaled = Enum.Font.GothamBlack, true
 	Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
 	local ink = Instance.new("UIStroke")
-	ink.Thickness, ink.Color = 4, Color3.fromRGB(20, 20, 28)
+	ink.Thickness, ink.Color, ink.ApplyStrokeMode = 4, Color3.fromRGB(20, 20, 28), Enum.ApplyStrokeMode.Border
 	ink.Parent = badge
 	badge.Parent = g
 	local cnt = Instance.new("TextLabel")

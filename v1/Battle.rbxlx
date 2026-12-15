@@ -314,7 +314,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.0 wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.2 audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -1055,7 +1055,13 @@ function EnemyService.tick(dt: number)
 			elseif not e.carrier and e.dist >= Route.length then
 				-- onLeak returns true if the enemy turned into a core carrier (it stays alive)
 				local keep = EnemyService.onLeak and EnemyService.onLeak(e)
-				if keep then
+				if keep == "restart" then
+					-- Second Wind revived the team on a boss leak: the boss walks the route again (it is not deleted)
+					e.dist, e.seg, e.stuckSince = 0, nil, nil
+					e.pos = Route.at(0)
+					e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
+					i += 1
+				elseif keep then
 					e.dist = Route.length
 					e.pos = Route.at(e.dist)
 					e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
@@ -1108,7 +1114,7 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 	end
 	-- Armoured hit numbers (ART-61): only for armoured enemies, at most one per enemy per minGap (keeps traffic low)
 	local HN = Config.HITNUM
-	if fx and HN.enabled and armour > 0 and not e.def.boss then
+	if fx and HN.enabled and Config.armourOf(e.def, e.cracked) > 0 and not e.def.boss then -- base armour only (a Dare's +armour on every enemy would flood the remote)
 		local now = os.clock()
 		if now >= (e.nextHitNum or 0) then
 			e.nextHitNum = now + HN.minGap
@@ -2307,10 +2313,11 @@ local function coresGone()
 			Telemetry.note("secondWind", { uid = s.swBy, wave = s.wave })
 			remotes.Fx:FireAllClients("toast", `SECOND WIND! {SW.restoreCores} cores restored. Hold the line!`)
 			task.spawn(Profile.saveId, s.swBy)
-			return
+			return true
 		end
 	end
 	end_("Defeat", "All cores lost")
+	return false
 end
 
 local function onKill(e, uid, source)
@@ -2337,7 +2344,7 @@ local function onLeak(e)
 	Telemetry.leak(e.type)
 	s.waveLeaks += 1
 	if e.def.boss then -- the Warden never carries; reaching the gate costs cores outright
-		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") then coresGone() end
+		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") and coresGone() then return "restart" end
 		return false
 	end
 	if Core.trySteal(e, os.clock()) then return true end -- it becomes a carrier
@@ -4178,6 +4185,7 @@ function Hud.new(cb)
 	-- Last stand (ART-64): gold outline on the cores pill that pulses every 2 s
 	local stroke = Instance.new("UIStroke")
 	stroke.Color, stroke.Thickness, stroke.Enabled = Color3.fromRGB(255, 214, 120), 3, false
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- outline the pill, not the text
 	stroke.Parent = self.cores
 	self.coresStroke = stroke
 	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
@@ -4251,6 +4259,7 @@ function Hud.new(cb)
 	if lp:GetAttribute("Vibration") == nil then lp:SetAttribute("Vibration", true) end
 	local sp = Instance.new("Frame")
 	sp.Size, sp.Position, sp.BackgroundColor3, sp.Visible = UDim2.fromOffset(240, 112), UDim2.new(0, 128, 0, 146), BG, false
+	sp.ZIndex = 3 -- above the "not saved" warning that shares this corner
 	sp.Parent = g
 	corner(sp)
 	local function toggle(y, name, attr)
@@ -4267,6 +4276,7 @@ function Hud.new(cb)
 	setBtn.TextScaled, setBtn.TextSize = false, 15
 	local fb = Instance.new("Frame")
 	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 146), BG, false
+	fb.ZIndex = 3 -- above the "not saved" warning
 	fb.Parent = g
 	corner(fb)
 	self.fb = fb
@@ -5089,9 +5099,15 @@ end
 
 local function setEdges(alpha: number, tween: number?)
 	for _, e in edges do
-		e.frame.Visible = alpha < 1
-		if tween then TweenService:Create(e.frame, TweenInfo.new(tween), { BackgroundTransparency = alpha }):Play()
-		else e.frame.BackgroundTransparency = alpha end
+		if tween then -- fade out first, hide when the fade ends (hiding first made the fade invisible)
+			e.frame.Visible = true
+			local tw = TweenService:Create(e.frame, TweenInfo.new(tween), { BackgroundTransparency = alpha })
+			tw.Completed:Once(function() e.frame.Visible = e.frame.BackgroundTransparency < 1 end)
+			tw:Play()
+		else
+			e.frame.BackgroundTransparency = alpha
+			e.frame.Visible = alpha < 1
+		end
 	end
 end
 
@@ -5126,7 +5142,7 @@ function Signals.burst(pos: Vector3, info)
 	badge.Font, badge.TextScaled = Enum.Font.GothamBlack, true
 	Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
 	local ink = Instance.new("UIStroke")
-	ink.Thickness, ink.Color = 4, Color3.fromRGB(20, 20, 28)
+	ink.Thickness, ink.Color, ink.ApplyStrokeMode = 4, Color3.fromRGB(20, 20, 28), Enum.ApplyStrokeMode.Border
 	ink.Parent = badge
 	badge.Parent = g
 	local cnt = Instance.new("TextLabel")

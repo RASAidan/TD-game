@@ -174,6 +174,7 @@ function Hud.new(cb)
 	-- Last stand (ART-64): gold outline on the cores pill that pulses every 2 s
 	local stroke = Instance.new("UIStroke")
 	stroke.Color, stroke.Thickness, stroke.Enabled = Color3.fromRGB(255, 214, 120), 3, false
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- outline the pill, not the text
 	stroke.Parent = self.cores
 	self.coresStroke = stroke
 	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
@@ -247,6 +248,7 @@ function Hud.new(cb)
 	if lp:GetAttribute("Vibration") == nil then lp:SetAttribute("Vibration", true) end
 	local sp = Instance.new("Frame")
 	sp.Size, sp.Position, sp.BackgroundColor3, sp.Visible = UDim2.fromOffset(240, 112), UDim2.new(0, 128, 0, 146), BG, false
+	sp.ZIndex = 3 -- above the "not saved" warning that shares this corner
 	sp.Parent = g
 	corner(sp)
 	local function toggle(y, name, attr)
@@ -263,6 +265,7 @@ function Hud.new(cb)
 	setBtn.TextScaled, setBtn.TextSize = false, 15
 	local fb = Instance.new("Frame")
 	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 146), BG, false
+	fb.ZIndex = 3 -- above the "not saved" warning
 	fb.Parent = g
 	corner(fb)
 	self.fb = fb

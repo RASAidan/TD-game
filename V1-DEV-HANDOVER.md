@@ -280,3 +280,13 @@ Alisa: "finish code first", "designs too", "you build". Every open design questi
 ## Match flow test (2026-12-16)
 - New `python v1/tools/run_match.py` (`tools/match_test.luau`): REAL MatchService + Config with fake services. 29 checks: sheet prep times and live cap, wave preview (this wave in Preparation, next wave during it), exact 3 s burst warning and `spawnAt`, authored burst timing, Shellback intro once per player per match, Second Wind used once on a boss wave then Defeat, Next goal lines, rematch ready count, one-tap Play again and Lobby, host handover in the lobby. Mutation-checked (Second Wind, warning time, host handover).
 - Fix found by it: spawns were scheduled from the tick time, so authored timings drifted about one tick per spawn (wave 2's burst came 0.5 s late). Now scheduled from the planned time, bounded so a lagging server never fires a catch-up burst.
+
+## 0.9.2 audit (2026-12-16)
+Deep audit before test and publish. Fixed:
+- Second Wind on a boss leak deleted the boss, so the wave could be won without killing it. The boss now walks the route again (onLeak returns "restart"). Match test M18c/M19b.
+- Armoured hit numbers fired for every enemy under the Iron Skins dare (+armour on all), flooding the Fx remote. Now base armour only.
+- UIStroke on the burst badge and cores pill used Contextual mode (outlined the text). Now Border.
+- Burst edge vignette hid before its fade-out; settings/feedback panels now sit above the "not saved" warning.
+Checks: compile + lint clean; abuse 45/45, handoff 32/32, boss 8/8, match 31/31.
+Test files: D:\game\Lanternfall-V1-Battle-0.9.2.rbxlx and Lanternfall-V1-Kingdom-0.9.2.rbxlx (copies of v1/Battle.rbxlx and v1/Kingdom.rbxlx).
+Note: D:\game\Lanternfall-0.9.1.rbxlx is the OLD roblox/ prototype, not V1.

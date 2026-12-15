@@ -117,7 +117,13 @@ function EnemyService.tick(dt: number)
 			elseif not e.carrier and e.dist >= Route.length then
 				-- onLeak returns true if the enemy turned into a core carrier (it stays alive)
 				local keep = EnemyService.onLeak and EnemyService.onLeak(e)
-				if keep then
+				if keep == "restart" then
+					-- Second Wind revived the team on a boss leak: the boss walks the route again (it is not deleted)
+					e.dist, e.seg, e.stuckSince = 0, nil, nil
+					e.pos = Route.at(0)
+					e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
+					i += 1
+				elseif keep then
 					e.dist = Route.length
 					e.pos = Route.at(e.dist)
 					e.part.Position = e.pos + Vector3.new(0, e.def.size.Y / 2, 0)
@@ -170,7 +176,7 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 	end
 	-- Armoured hit numbers (ART-61): only for armoured enemies, at most one per enemy per minGap (keeps traffic low)
 	local HN = Config.HITNUM
-	if fx and HN.enabled and armour > 0 and not e.def.boss then
+	if fx and HN.enabled and Config.armourOf(e.def, e.cracked) > 0 and not e.def.boss then -- base armour only (a Dare's +armour on every enemy would flood the remote)
 		local now = os.clock()
 		if now >= (e.nextHitNum or 0) then
 			e.nextHitNum = now + HN.minGap
