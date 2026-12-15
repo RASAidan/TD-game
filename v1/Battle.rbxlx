@@ -2558,7 +2558,9 @@ function Match.tick(dt)
 				Telemetry.count("gildedSpawn")
 				remotes.Fx:FireAllClients("toast", `A GILDED {Config.ENEMIES[item.type].lore or item.type} appeared! Kill it for x{Config.FUN.gilded.bountyMult} cash`)
 			end
-			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
+			-- wave speed affects spawn interval only. Scheduled from the planned time (not the tick time) so authored timings do not
+			-- drift ~1 tick per spawn; bounded so a lagging server never fires a catch-up burst.
+			s.nextSpawn = math.max(s.nextSpawn, now - 0.1) + item.gap / s.speed
 			planWarn(s.queue[1], now)
 		elseif #s.queue == 0 and EnemyService.count() == 0 then
 			local DR = Config.FUN.dare

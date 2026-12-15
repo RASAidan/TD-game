@@ -276,3 +276,7 @@ Alisa: "finish code first", "designs too", "you build". Every open design questi
 - **Effect budget** (`Config.FX_BUDGET`, `Juice.allow`): beams 40/s, hit numbers 12/s, bursts 10/s per client.
 - Sim 20 seeds with the sheet: solo every building policy wins 100%, including the noUpgrade placebo; the "nothing" placebo still loses. The sim is still not valid for tuning (see the difficulty plan), so judge difficulty from play.
 - Open for the owners: resources food vs Renown (conflict between the planning decision and the code, see the decisions doc).
+
+## Match flow test (2026-12-16)
+- New `python v1/tools/run_match.py` (`tools/match_test.luau`): REAL MatchService + Config with fake services. 29 checks: sheet prep times and live cap, wave preview (this wave in Preparation, next wave during it), exact 3 s burst warning and `spawnAt`, authored burst timing, Shellback intro once per player per match, Second Wind used once on a boss wave then Defeat, Next goal lines, rematch ready count, one-tap Play again and Lobby, host handover in the lobby. Mutation-checked (Second Wind, warning time, host handover).
+- Fix found by it: spawns were scheduled from the tick time, so authored timings drifted about one tick per spawn (wave 2's burst came 0.5 s late). Now scheduled from the planned time, bounded so a lagging server never fires a catch-up burst.

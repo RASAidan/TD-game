@@ -13,3 +13,6 @@ v1/tools/_opts.luau
 v1/tools/_abuse_mods.luau
 v1/tools/_handoff_mod.luau
 v1/tools/_boss_mod.luau
+
+v1/tools/_match_mod.luau
+v1/tools/_match_cfg.luau
