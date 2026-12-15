@@ -94,7 +94,7 @@ end, false, Enum.KeyCode.Tab, Enum.KeyCode.ButtonY)
 ContextActionService:BindAction("V1Cancel", function(_, state)
 	if state == Enum.UserInputState.Begin then setPlacing(placing) ; selected = nil; hud:select(nil) end
 	return Enum.ContextActionResult.Pass
-end, false, Enum.KeyCode.Q, Enum.KeyCode.Escape, Enum.KeyCode.ButtonB)
+end, false, Enum.KeyCode.Escape, Enum.KeyCode.ButtonB) -- not Q: Q is Overdrive, and Cancel (bound later, runs first) cleared the selection so Overdrive on Q never fired
 
 -- Ghost + range ring (presentation)
 local ghost = Instance.new("Part")

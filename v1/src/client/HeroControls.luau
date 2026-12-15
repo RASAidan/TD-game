@@ -1,5 +1,5 @@
 --!nonstrict
--- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge). Display only: server decides.
+-- Hero buttons + keys (E mode, V mount, F attack, Z bash, X war cry, C charge; pad L1 mode, R1 horse, X bash). Display only: server decides.
 -- Cooldowns come from Player attributes (server time), so the buttons can never be used to skip them.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,10 +11,10 @@ local HeroControls = {}
 local BG = Color3.fromRGB(28, 36, 54)
 
 local DEFS = {
-	{ type = "mode",   key = Enum.KeyCode.E, label = "Wall/Mobile", cd = "CdMode" },
-	{ type = "mount",  key = Enum.KeyCode.V, label = "Horse",      cd = "CdMount", toggle = true },
+	{ type = "mode",   key = Enum.KeyCode.E, pad = Enum.KeyCode.ButtonL1, label = "Wall/Mobile", cd = "CdMode" },
+	{ type = "mount",  key = Enum.KeyCode.V, pad = Enum.KeyCode.ButtonR1, label = "Horse",      cd = "CdMount", toggle = true },
 	{ type = "attack", key = Enum.KeyCode.F, label = "Attack",     cd = "CdAttack" },
-	{ type = "bash",   key = Enum.KeyCode.Z, label = "Bash",       cd = "CdBash" },
+	{ type = "bash",   key = Enum.KeyCode.Z, pad = Enum.KeyCode.ButtonX, label = "Bash",       cd = "CdBash" },
 	{ type = "cry",    key = Enum.KeyCode.X, label = "War Cry",    cd = "CdCry" },
 	{ type = "charge", key = Enum.KeyCode.C, label = "Charge",     cd = "CdCharge" },
 }
@@ -50,7 +50,7 @@ function HeroControls.start(send)
 		CAS:BindAction("V1Hero_" .. d.type, function(_, st)
 			if st == Enum.UserInputState.Begin then send({ type = d.type }) end
 			return Enum.ContextActionResult.Pass
-		end, false, d.key)
+		end, false, d.key, d.pad) -- d.pad nil = keyboard only
 	end
 
 	RunService.RenderStepped:Connect(function()
@@ -67,6 +67,7 @@ function HeroControls.start(send)
 			local text = d.label
 			if d.type == "mount" and mounted then text = "Dismount" end
 			if d.type == "mode" then text = if mode == "Wall" then "Mobile" else "Wall" end
+			text ..= ` [{d.key.Name}]` -- owner: "keyboard not bind" - the key was never shown on the button
 			b.Text = if left > 0 and not (d.type == "mount" and mounted) then `{text}\n{math.ceil(left)}` else text
 			b.BackgroundColor3 = if left > 0 or down then Color3.fromRGB(60, 60, 70) else BG
 		end

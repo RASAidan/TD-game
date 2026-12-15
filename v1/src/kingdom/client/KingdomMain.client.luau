@@ -287,8 +287,9 @@ local function render(st)
 				end
 				costText = table.concat(parts, "  ")
 			end
+			if info.needHall then afford = false; costText = `Needs Town Hall Lv {info.needHall}  ({costText})` end
 			row.cost.Text = costText
-			row.btn.Text = if info.cost == nil then "MAX" elseif info.level == 0 then "Build" else "Upgrade"
+			row.btn.Text = if info.cost == nil then "MAX" elseif info.needHall then "Locked" elseif info.level == 0 then "Build" else "Upgrade"
 			row.btn.BackgroundColor3 = if afford then Color3.fromRGB(60, 110, 70) else Color3.fromRGB(70, 70, 80)
 		end
 		if pad then

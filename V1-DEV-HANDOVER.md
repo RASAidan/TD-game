@@ -57,10 +57,10 @@ Tools (`v1/tools/`): `run_sim.py` runs `sim.luau` against the real `Config.luau`
 1. Playtest everything in "not yet seen" above, fix what breaks. Fix the spawn pad position/floating.
 2. DONE (stale note): Advance has war drums + Bash counterplay (build 0.7.1); tower line of sight exists (`Config.LOS`). Both untested in play.
 3. Handoff deep logic: party validation, expired/mismatched ticket rejection, loadout snapshot, teleport failure UI, hero HP restore on rejoin, host-rejoin policy.
-4. Kingdom: show production rates in UI, Rare materials, research, decorations, Blacksmith/Stable sinks DONE as gear sidegrades (0.7.2), Town Hall tier effects.
-5. Remove paid-advantage items left from the old prototype (`prototype/` folder is legacy, not part of V1).
+4. Kingdom: show production rates in UI, Rare materials, research, decorations, Blacksmith/Stable sinks DONE as gear sidegrades (0.7.2), Town Hall tier effects DONE (0.7.3).
+5. CHECKED 2026-12-15: V1 has no paid items (no MarketplaceService/Robux code in `v1/`); `prototype/` is a separate web prototype, never shipped. Nothing to remove.
 6. Mobile and stress tests: 4 players, 40 enemies, 16 towers; needs a real baseline phone from the owner. Fairness harness. Milestone report (spec section 31).
-7. Keyboard binds for hero reliability (owner said "buttons on keyboard not bind, its fine for now").
+7. Keyboard binds DONE in code (0.7.4), see the section at the end.
 8. Replace placeholder visuals (parts/billboards) and add real assets; logo needs upload -> `Config.ASSETS.logo`.
 9. Analyzer nits: `SameLineStatement` at `KingdomService.luau` ~line 100, ImplicitReturn in `TowerService.find`, some CameraController type warnings (missing Roblox types in the standalone analyzer).
 
@@ -240,3 +240,16 @@ Handover gap 3 ("Handoff deep logic") done in code. Everything is a no-op until 
 - Profile field `gear` (migration fills it). Not an economy field; no resource changes.
 - Not done: the sim does not model gear; whether a weapon is "best everywhere" needs play data (compare `gear` notes against results). Hero gear is only for heroes, so towers and co-op balance are unchanged.
 - Test in Studio: Kingdom: build Blacksmith (Studio has free test resources), open Gear, equip War Hammer. Battle: in Studio the Battle profile is a separate temporary one, so the starter gear is EXPECTED there until both places are published.
+
+## Town Hall tiers (build 0.7.3, 2026-12-15). Compiles, harness 38/38, econ sim run, places rebuilt, NOT seen in Studio
+- Plan 16 tiers (Town Hall/Housing T1, Farm/LumberMill/Quarry T2, Blacksmith/Stable T3) now gate building. `Config.BUILDINGS[id].tier`, `C.townHallNeed(id, level)`: level n needs Town Hall >= n, tier 3 needs n + 1. Every town starts with a free Town Hall Lv1 (`C.TOWNHALL_START`; migration lifts old saves at 0, never lowers). Net: all Lv1 except Blacksmith/Stable open on day 1; Lv2 upgrades and Blacksmith/Stable need Town Hall 2; their Lv2 needs Town Hall 3. Town Hall still adds +25% storage per level (everyone now gets the Lv1 +25%).
+- Server refuses before spending ("Needs Town Hall Lv N"); Kingdom panel shows Locked + the need.
+- Econ sim (`python v1/tools/run_sim.py econ`, now applies the same rule). Lines set BEFORE the run: P1 first purchase <= day 2 in all 6 profiles: PASS (day 1-2). P2 regular player (3/day, 80% win) Blacksmith1 day 5-9: PASS (day 7); Stable1 day 10-18 (plan 17 D14 target): FAIL (day 8). P3 nothing impossible: PASS. P4 regular all-max <= day 22 (was 18): PASS (day 17, faster because Town Hall Lv1 is free).
+- DECIDED (Aidan, 2026-12-15): keep Stable Lv1 at ~day 8 (P2 Stable line waived; plan 17's D14 Stable target no longer applies). Options if Stable should land near D14: Stable Lv1 needs Town Hall 3, or a higher Stable cost. The sim assumes a player who always buys the cheapest affordable item; real players differ.
+- Harness H1-H4: fresh Town Hall = 1, locked builds refused with no spend, Town Hall 2 unlocks Blacksmith, old save lifted.
+
+## Keys and binds (build 0.7.4, 2026-12-15). Compiles, places rebuilt, NOT seen in Studio
+- **Bug fixed:** Q was bound to both Overdrive and Cancel. Cancel was bound later, so it ran first and cleared the selected tower; Overdrive on Q could never fire. Cancel is now Escape / gamepad B only.
+- Hero buttons now show their key: "Wall [E]", "Horse [V]", "Bash [Z]" (owner's "keyboard not bind" was probably the unlabelled keys; if E/V/Z still do nothing in Studio, click the game view first so it has keyboard focus, then report).
+- Gamepad: L1 Wall/Mobile, R1 Horse, X Bash (Y camera and B cancel already existed).
+- Tower bar: keys 1-6 pick a tower (labels "1 Marksman" ...), same as clicking the button.

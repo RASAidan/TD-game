@@ -61,6 +61,8 @@ function Profile.load(player: Player)
 	local d = default()
 	for k, v in d do if got[k] == nil then got[k] = v end end
 	for _, r in Config.RESOURCES do if got.resources[r] == nil then got.resources[r] = 0 end end
+	-- Town Hall tiers: every town starts with a free Town Hall (old saves at 0 are lifted; never lowered)
+	if (got.kingdom.buildings.TownHall or 0) < Config.TOWNHALL_START then got.kingdom.buildings.TownHall = Config.TOWNHALL_START end
 	Profile.loaded[player.UserId] = got
 	return got
 end

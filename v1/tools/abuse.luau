@@ -476,4 +476,37 @@ do
 	k.crash()
 end
 
+-- ===== H: Town Hall tiers =====
+do
+	local store = newStore()
+	local k = newServer("KH", store, "kingdom")
+	local pl = P(); k.join(pl); advance(1)
+	local p, K = k.p(pl), k.Kingdom
+	check("H1", p.kingdom.buildings.TownHall == 1, `fresh Town Hall level {p.kingdom.buildings.TownHall}`)
+	p.resources = { wood = 400, stone = 300, iron = 100, gold = 400, food = 150 }
+	local r0 = p.resources.gold
+	local okB, whyB = K.build(pl, "Blacksmith") -- tier 3 needs Town Hall 2
+	local goldAfterRefuse = p.resources.gold
+	local okF1 = K.build(pl, "Farm")
+	local okF2, whyF2 = K.build(pl, "Farm") -- Lv2 needs Town Hall 2
+	check("H2", not okB and goldAfterRefuse == r0 and okF1 and not okF2 and p.kingdom.buildings.Farm == 1,
+		`blacksmith {okB} ({whyB}), gold kept {goldAfterRefuse == r0}, farm1 {okF1}, farm2 {okF2} ({whyF2})`)
+	p.kingdom.buildings.TownHall = 2
+	p.resources = { wood = 400, stone = 300, iron = 100, gold = 400, food = 150 }
+	local okB2 = K.build(pl, "Blacksmith")
+	check("H3", okB2 == true, `blacksmith with Town Hall 2: {okB2}`)
+	k.crash()
+	-- old save written before tiers (Town Hall 0) is lifted to the free start level on load
+	local store2 = newStore()
+	local pl2 = P()
+	local k2 = newServer("KH2", store2, "kingdom")
+	k2.join(pl2); advance(1)
+	k2.p(pl2).kingdom.buildings.TownHall = 0
+	k2.Profile.save(pl2); advance(1); k2.leave(pl2); advance(130)
+	local k3 = newServer("KH3", store2, "kingdom")
+	k3.join(pl2); advance(1)
+	check("H4", k3.p(pl2).kingdom.buildings.TownHall == 1, `old save Town Hall after load {k3.p(pl2).kingdom.buildings.TownHall}`)
+	k3.crash()
+end
+
 print(string.format("\n%d/%d pass, %d fail", total - fails, total, fails))

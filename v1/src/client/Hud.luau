@@ -72,9 +72,13 @@ function Hud.new(cb)
 	bar.Parent = g
 	for i, id in ORDER do
 		local def = Config.TOWERS[id]
-		local b = button(bar, `{def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
+		local b = button(bar, `{i} {def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
 		b.TextSize = 14
 		self.buttons[id] = b
+		game:GetService("ContextActionService"):BindAction("V1Tower" .. i, function(_, st) -- number keys 1-6 pick a tower
+			if st == Enum.UserInputState.Begin then cb.onBuild(id) end
+			return Enum.ContextActionResult.Pass
+		end, false, ({ Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six })[i])
 	end
 
 	self.host = button(g, "Start Match", UDim2.fromOffset(150, 52), UDim2.new(1, -12, 1, -80), function() cb.onHost() end)

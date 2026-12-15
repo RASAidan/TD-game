@@ -21,7 +21,7 @@ print(bad == 0 and "  no impossible items" or ("  " .. bad .. " impossible items
 
 -- 2) progression sim
 local function sim(matchesPerDay, winRate, sessionsPerDay, days)
-	local res, build, frac = {}, {}, {}
+	local res, build, frac = {}, { TownHall = C.TOWNHALL_START or 0 }, {}
 	for _, r in R do res[r] = 0; frac[r] = 0 end
 	local function cap(r) return math.floor(C.STORAGE.base[r] * (1 + C.STORAGE.perHousingLevel * (build.Housing or 0) + C.STORAGE.perTownHallLevel * (build.TownHall or 0))) end
 	local function add(r, n) res[r] = math.min(cap(r), res[r] + n) end
@@ -57,7 +57,8 @@ local function sim(matchesPerDay, winRate, sessionsPerDay, days)
 			local best, bc
 			for id, def in C.BUILDINGS do
 				local lvl = build[id] or 0
-				if lvl < def.maxLevel then
+				local hallOk = not C.townHallNeed or (build.TownHall or 0) >= C.townHallNeed(id, lvl + 1)
+				if lvl < def.maxLevel and hallOk then
 					local c, ok, tot = cost(def, lvl + 1), true, 0
 					for r, n in c do if res[r] < n then ok = false end; tot += n end
 					if ok and (not best or tot < bc) then best, bc = id, tot end
@@ -88,6 +89,8 @@ for _, mpd in { 1, 3, 6 } do
 	end
 end
 local _, _, _, ms = sim(3, 0.8, 2, 30)
+local function dayOf(list, tag) for _, m in list do if string.find(m, ":" .. tag .. "$") then return tonumber(string.match(m, "^d(%d+)")) end end return nil end
+print(("Gate days (3/day, 80%%): Blacksmith1=%s Stable1=%s TownHall2=%s TownHall3=%s"):format(tostring(dayOf(ms, "Blacksmith1")), tostring(dayOf(ms, "Stable1")), tostring(dayOf(ms, "TownHall2")), tostring(dayOf(ms, "TownHall3"))))
 print("\nTimeline (3 matches/day, 80% win, first 30 days): " .. table.concat(ms, " "))
 -- income summary per day
 local inc = {}

@@ -67,6 +67,8 @@ function K.build(player: Player, id: string): (boolean, string?)
 	if not p or not def then return false, "Unknown building" end
 	local level = p.kingdom.buildings[id] or 0
 	if level >= def.maxLevel then return false, "Max level" end
+	local need = Config.townHallNeed(id, level + 1)
+	if (p.kingdom.buildings.TownHall or 0) < need then return false, `Needs Town Hall Lv {need}` end
 	K.settle(player)
 	local ok, why = Profile.apply(player.UserId, levelCost(def, level + 1), "build:" .. id, nil)
 	if not ok then return false, why end
@@ -101,7 +103,9 @@ function K.snapshot(player: Player)
 			out = {}
 			for r, n in def.output8h do out[r] = n * (Config.PRODUCTION.levelFactor[level] or 1) end
 		end
-		info[id] = { level = level, max = def.maxLevel, cost = if level < def.maxLevel then cost else nil, produces = def.output8h ~= nil, output8h = out }
+		local need = if level < def.maxLevel then Config.townHallNeed(id, level + 1) else 0
+		info[id] = { level = level, max = def.maxLevel, cost = if level < def.maxLevel then cost else nil, produces = def.output8h ~= nil, output8h = out,
+			needHall = if (p.kingdom.buildings.TownHall or 0) < need then need else nil }
 	end
 	local _, w = Config.gearFor(p, "weapon")
 	local _, t = Config.gearFor(p, "tack")

@@ -245,17 +245,26 @@ C.PRODUCTION = {
 }
 C.STORAGE = { base = { wood = 400, stone = 300, iron = 100, gold = 400, food = 150 }, perHousingLevel = 0.5, perTownHallLevel = 0.25 } -- fraction of base added per Housing level
 C.COST_GROWTH = 1.5 -- upgrade cost multiplier per level (provisional; avoid exponential inflation)
+-- Town Hall tiers (plan 16: Town Hall/Housing T1, Farm/LumberMill/Quarry T2, Blacksmith/Stable T3). Every town starts with
+-- a free Town Hall Lv TOWNHALL_START. Rule: a building's level n needs Town Hall >= n + (tier 3 ? 1 : 0). So all T1/T2
+-- buildings are open from day 1, Lv2 upgrades and Blacksmith/Stable need Town Hall 2, Stable/Blacksmith Lv2 need Town Hall 3.
+C.TOWNHALL_START = 1
+function C.townHallNeed(id: string, level: number): number
+	local def = C.BUILDINGS[id]
+	if not def or id == "TownHall" then return 0 end
+	return level + (if def.tier == 3 then 1 else 0)
+end
 C.BUILDINGS = {
-	Housing     = { cost = { wood = 100, stone = 100, iron = 0,  gold = 75,  food = 30 }, maxLevel = 2 },
-	Farm        = { cost = { wood = 100, stone = 40,  iron = 0,  gold = 50,  food = 30 }, maxLevel = 2, output8h = { food = 3 } },
-	LumberMill  = { cost = { wood = 120, stone = 60,  iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { wood = 15, gold = 4 } },
-	Quarry      = { cost = { wood = 80,  stone = 120, iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { stone = 8, gold = 4 } },
-	Blacksmith  = { cost = { wood = 100, stone = 100, iron = 25, gold = 150, food = 0  }, maxLevel = 2, output8h = { iron = 2, gold = 3 } },
-	Stable      = { cost = { wood = 150, stone = 100, iron = 20, gold = 150, food = 20 }, maxLevel = 2 },
-	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3 }, -- tier upgrades
+	Housing     = { cost = { wood = 100, stone = 100, iron = 0,  gold = 75,  food = 30 }, maxLevel = 2, tier = 1 },
+	Farm        = { cost = { wood = 100, stone = 40,  iron = 0,  gold = 50,  food = 30 }, maxLevel = 2, output8h = { food = 3 }, tier = 2 },
+	LumberMill  = { cost = { wood = 120, stone = 60,  iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { wood = 15, gold = 4 }, tier = 2 },
+	Quarry      = { cost = { wood = 80,  stone = 120, iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { stone = 8, gold = 4 }, tier = 2 },
+	Blacksmith  = { cost = { wood = 100, stone = 100, iron = 25, gold = 150, food = 0  }, maxLevel = 2, output8h = { iron = 2, gold = 3 }, tier = 3 },
+	Stable      = { cost = { wood = 150, stone = 100, iron = 20, gold = 150, food = 20 }, maxLevel = 2, tier = 3 },
+	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.2 handoff+party bossdrums gear fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.4 handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)

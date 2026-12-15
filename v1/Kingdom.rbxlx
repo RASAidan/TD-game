@@ -245,17 +245,26 @@ C.PRODUCTION = {
 }
 C.STORAGE = { base = { wood = 400, stone = 300, iron = 100, gold = 400, food = 150 }, perHousingLevel = 0.5, perTownHallLevel = 0.25 } -- fraction of base added per Housing level
 C.COST_GROWTH = 1.5 -- upgrade cost multiplier per level (provisional; avoid exponential inflation)
+-- Town Hall tiers (plan 16: Town Hall/Housing T1, Farm/LumberMill/Quarry T2, Blacksmith/Stable T3). Every town starts with
+-- a free Town Hall Lv TOWNHALL_START. Rule: a building's level n needs Town Hall >= n + (tier 3 ? 1 : 0). So all T1/T2
+-- buildings are open from day 1, Lv2 upgrades and Blacksmith/Stable need Town Hall 2, Stable/Blacksmith Lv2 need Town Hall 3.
+C.TOWNHALL_START = 1
+function C.townHallNeed(id: string, level: number): number
+	local def = C.BUILDINGS[id]
+	if not def or id == "TownHall" then return 0 end
+	return level + (if def.tier == 3 then 1 else 0)
+end
 C.BUILDINGS = {
-	Housing     = { cost = { wood = 100, stone = 100, iron = 0,  gold = 75,  food = 30 }, maxLevel = 2 },
-	Farm        = { cost = { wood = 100, stone = 40,  iron = 0,  gold = 50,  food = 30 }, maxLevel = 2, output8h = { food = 3 } },
-	LumberMill  = { cost = { wood = 120, stone = 60,  iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { wood = 15, gold = 4 } },
-	Quarry      = { cost = { wood = 80,  stone = 120, iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { stone = 8, gold = 4 } },
-	Blacksmith  = { cost = { wood = 100, stone = 100, iron = 25, gold = 150, food = 0  }, maxLevel = 2, output8h = { iron = 2, gold = 3 } },
-	Stable      = { cost = { wood = 150, stone = 100, iron = 20, gold = 150, food = 20 }, maxLevel = 2 },
-	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3 }, -- tier upgrades
+	Housing     = { cost = { wood = 100, stone = 100, iron = 0,  gold = 75,  food = 30 }, maxLevel = 2, tier = 1 },
+	Farm        = { cost = { wood = 100, stone = 40,  iron = 0,  gold = 50,  food = 30 }, maxLevel = 2, output8h = { food = 3 }, tier = 2 },
+	LumberMill  = { cost = { wood = 120, stone = 60,  iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { wood = 15, gold = 4 }, tier = 2 },
+	Quarry      = { cost = { wood = 80,  stone = 120, iron = 5,  gold = 75,  food = 10 }, maxLevel = 2, output8h = { stone = 8, gold = 4 }, tier = 2 },
+	Blacksmith  = { cost = { wood = 100, stone = 100, iron = 25, gold = 150, food = 0  }, maxLevel = 2, output8h = { iron = 2, gold = 3 }, tier = 3 },
+	Stable      = { cost = { wood = 150, stone = 100, iron = 20, gold = 150, food = 20 }, maxLevel = 2, tier = 3 },
+	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.2 handoff+party bossdrums gear fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.4 handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -524,6 +533,8 @@ function Profile.load(player: Player)
 	local d = default()
 	for k, v in d do if got[k] == nil then got[k] = v end end
 	for _, r in Config.RESOURCES do if got.resources[r] == nil then got.resources[r] = 0 end end
+	-- Town Hall tiers: every town starts with a free Town Hall (old saves at 0 are lifted; never lowered)
+	if (got.kingdom.buildings.TownHall or 0) < Config.TOWNHALL_START then got.kingdom.buildings.TownHall = Config.TOWNHALL_START end
 	Profile.loaded[player.UserId] = got
 	return got
 end
@@ -806,6 +817,8 @@ function K.build(player: Player, id: string): (boolean, string?)
 	if not p or not def then return false, "Unknown building" end
 	local level = p.kingdom.buildings[id] or 0
 	if level >= def.maxLevel then return false, "Max level" end
+	local need = Config.townHallNeed(id, level + 1)
+	if (p.kingdom.buildings.TownHall or 0) < need then return false, `Needs Town Hall Lv {need}` end
 	K.settle(player)
 	local ok, why = Profile.apply(player.UserId, levelCost(def, level + 1), "build:" .. id, nil)
 	if not ok then return false, why end
@@ -840,7 +853,9 @@ function K.snapshot(player: Player)
 			out = {}
 			for r, n in def.output8h do out[r] = n * (Config.PRODUCTION.levelFactor[level] or 1) end
 		end
-		info[id] = { level = level, max = def.maxLevel, cost = if level < def.maxLevel then cost else nil, produces = def.output8h ~= nil, output8h = out }
+		local need = if level < def.maxLevel then Config.townHallNeed(id, level + 1) else 0
+		info[id] = { level = level, max = def.maxLevel, cost = if level < def.maxLevel then cost else nil, produces = def.output8h ~= nil, output8h = out,
+			needHall = if (p.kingdom.buildings.TownHall or 0) < need then need else nil }
 	end
 	local _, w = Config.gearFor(p, "weapon")
 	local _, t = Config.gearFor(p, "tack")
@@ -1687,8 +1702,9 @@ local function render(st)
 				end
 				costText = table.concat(parts, "  ")
 			end
+			if info.needHall then afford = false; costText = `Needs Town Hall Lv {info.needHall}  ({costText})` end
 			row.cost.Text = costText
-			row.btn.Text = if info.cost == nil then "MAX" elseif info.level == 0 then "Build" else "Upgrade"
+			row.btn.Text = if info.cost == nil then "MAX" elseif info.needHall then "Locked" elseif info.level == 0 then "Build" else "Upgrade"
 			row.btn.BackgroundColor3 = if afford then Color3.fromRGB(60, 110, 70) else Color3.fromRGB(70, 70, 80)
 		end
 		if pad then
