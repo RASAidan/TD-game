@@ -79,6 +79,16 @@ function Hud.new(cb)
 		local def = Config.TOWERS[id]
 		local b = button(bar, `{i} {def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
 		b.TextSize = 14
+		local icon = Config.ASSETS.images and Config.ASSETS.images["tower_" .. id]
+		if icon and icon ~= "" then -- tower picture on the left of the button once uploaded (AssetIds.luau)
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0, 40)
+			pad.Parent = b
+			local im = Instance.new("ImageLabel")
+			im.Name, im.Image, im.BackgroundTransparency, im.ScaleType = "Icon", icon, 1, Enum.ScaleType.Fit
+			im.Size, im.Position = UDim2.fromOffset(40, 48), UDim2.new(0, -40, 0, 4)
+			im.Parent = b
+		end
 		self.buttons[id] = b
 		game:GetService("ContextActionService"):BindAction("V1Tower" .. i, function(_, st) -- number keys 1-6 pick a tower
 			if st == Enum.UserInputState.Begin then cb.onBuild(id) end
