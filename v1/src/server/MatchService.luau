@@ -503,7 +503,7 @@ function Match.init(r)
 			p:Kick("Match in progress. Join the next one.") -- only slot holders may enter a live match
 			return
 		end
-		if late then Telemetry.event("lateJoin", { uid = p.UserId, wave = s.wave }) end
+		if late then Telemetry.event("lateJoin", { uid = p.UserId, wave = s.wave }); task.defer(Match.rescaleParty, "late") end
 		if live then Handoff.clearRejoin(p.UserId) end
 		s.arrived[p.UserId] = true
 		if ticket and type(ticket.partyUserIds) == "table" and not s.expected then -- who the Kingdom sent: Start waits for them
@@ -543,6 +543,13 @@ end
 function Match.tick(dt)
 	local now = os.clock()
 	if s.clearEnemies then s.clearEnemies = false; EnemyService.clear() end
+	if s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then -- a leaver's rejoin slot ran out: they are gone for good
+		local expired = false
+		for uid, slot in Rejoin.slots do
+			if now >= slot.expires then Rejoin.slots[uid] = nil; expired = true end
+		end
+		if expired then Match.rescaleParty("left") end
+	end
 	if s.phase == "Preparation" then
 		if now >= s.phaseEnd then startWave() end
 	elseif s.phase == "Draft" then
@@ -622,6 +629,18 @@ end
 local function reply(p, ok, msg)
 	if not ok and msg then remotes.Fx:FireClient(p, "toast", msg) end
 end
+
+--- Enemy HP follows who is really playing (gap audit item 10): when a leaver's rejoin slot runs out, or a late party
+-- member arrives, enemies spawned from now on use the current party size. Cash, tower limit and enemies already out stay.
+local function rescaleParty(why: string)
+	local n = math.clamp(#Players:GetPlayers(), 1, 4)
+	local hp = M.partyHpMult[n] * Config.DIFFICULTY[Config.MATCH_DIFFICULTY].hp
+	if math.abs(hp - (s.hpMult or 0)) < 1e-6 then return end
+	s.hpMult = hp
+	Telemetry.note("partyRescale", { why = why, players = n, hpMult = hp, wave = s.wave })
+	if why == "left" then remotes.Fx:FireAllClients("toast", `A teammate left for good. Enemies now scale for {n} player{if n == 1 then "" else "s"}.`) end
+end
+Match.rescaleParty = rescaleParty
 
 --- Lobby -> Preparation. Party size, difficulty and start cash are fixed here for the whole match.
 local function startMatch()

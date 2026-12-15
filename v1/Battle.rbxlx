@@ -299,22 +299,22 @@ C.REMATCH = { allReady = true }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
 C.TOWERS = {
-	archer_marksman = { family = "Archer", name = "Marksman", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+	archer_marksman = { role = "Big hits, beats armour", family = "Archer", name = "Marksman", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
 		range = 36, damage = 30, cooldown = 1.4, highHpBonus = 1.6, highHpThreshold = 300, targeting = "Strongest",
 		visual = { size = V(4, 10, 4), color = Color3.fromRGB(139, 95, 60) }, beam = Color3.fromRGB(255, 230, 150) },
-	archer_rapid = { family = "Archer", name = "Rapid Volley", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+	archer_rapid = { role = "Fast, weak vs armour", family = "Archer", name = "Rapid Volley", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
 		range = 30, damage = 9, cooldown = 0.35, targeting = "First",
 		visual = { size = V(4, 8, 4), color = Color3.fromRGB(170, 120, 70) }, beam = Color3.fromRGB(255, 200, 90) },
-	siege_demolisher = { family = "Siege", name = "Demolisher", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+	siege_demolisher = { role = "Heavy splash", family = "Siege", name = "Demolisher", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
 		range = 34, damage = 60, cooldown = 2.4, splashRadius = 6, targeting = "First",
 		visual = { size = V(8, 5, 8), color = Color3.fromRGB(95, 95, 105) }, beam = Color3.fromRGB(255, 120, 60) },
-	siege_cluster = { family = "Siege", name = "Cluster Shot", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+	siege_cluster = { role = "Wide splash, packs", family = "Siege", name = "Cluster Shot", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
 		range = 32, damage = 28, cooldown = 2.0, splashRadius = 11, targeting = "First",
 		visual = { size = V(8, 4, 8), color = Color3.fromRGB(120, 110, 95) }, beam = Color3.fromRGB(255, 160, 90) },
-	frost_deep = { family = "Frost", name = "Deep Freeze", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+	frost_deep = { role = "Strong slow", family = "Frost", name = "Deep Freeze", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
 		range = 28, damage = 6, cooldown = 1.0, slowPct = 0.45, slowSeconds = 2.5, bossSlowMult = 0.3, targeting = "First",
 		visual = { size = V(5, 9, 5), color = Color3.fromRGB(120, 200, 235) }, beam = Color3.fromRGB(150, 230, 255) },
-	frost_mark = { family = "Frost", name = "Frost Mark", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+	frost_mark = { role = "Slow + damage mark", family = "Frost", name = "Frost Mark", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
 		range = 30, damage = 4, cooldown = 1.0, slowPct = 0.2, slowSeconds = 2.0, bossSlowMult = 0.3,
 		markBonus = 0.2, markSeconds = 4, targeting = "First",
 		visual = { size = V(4, 7, 4), color = Color3.fromRGB(170, 190, 255) }, beam = Color3.fromRGB(190, 200, 255) },
@@ -467,7 +467,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.3 gapfix audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.5 onboarding roles invite rescale sounds-looks gapfix audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -553,6 +553,8 @@ C.LOOK = { enabled = true, towerLights = true, enemyFaces = true }
 -- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
 -- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
 C.UI = { reduceEffects = false }
+-- Onboarding (gap audit item 6): the wave 1 steps and one-time tips show only while a player has finished fewer matches than this.
+C.TUTORIAL = { matches = 3 }
 -- Client effect budget (handover rule: gameplay identical everywhere, only client cost drops). Per second, per client. Over budget,
 -- cosmetic effects are skipped (beams, hit numbers, bursts); toasts, warnings and kill cash pops are never dropped.
 C.FX_BUDGET = { beams = 40, hitNums = 12, bursts = 10 }
@@ -2718,7 +2720,7 @@ function Match.init(r)
 			p:Kick("Match in progress. Join the next one.") -- only slot holders may enter a live match
 			return
 		end
-		if late then Telemetry.event("lateJoin", { uid = p.UserId, wave = s.wave }) end
+		if late then Telemetry.event("lateJoin", { uid = p.UserId, wave = s.wave }); task.defer(Match.rescaleParty, "late") end
 		if live then Handoff.clearRejoin(p.UserId) end
 		s.arrived[p.UserId] = true
 		if ticket and type(ticket.partyUserIds) == "table" and not s.expected then -- who the Kingdom sent: Start waits for them
@@ -2758,6 +2760,13 @@ end
 function Match.tick(dt)
 	local now = os.clock()
 	if s.clearEnemies then s.clearEnemies = false; EnemyService.clear() end
+	if s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then -- a leaver's rejoin slot ran out: they are gone for good
+		local expired = false
+		for uid, slot in Rejoin.slots do
+			if now >= slot.expires then Rejoin.slots[uid] = nil; expired = true end
+		end
+		if expired then Match.rescaleParty("left") end
+	end
 	if s.phase == "Preparation" then
 		if now >= s.phaseEnd then startWave() end
 	elseif s.phase == "Draft" then
@@ -2837,6 +2846,18 @@ end
 local function reply(p, ok, msg)
 	if not ok and msg then remotes.Fx:FireClient(p, "toast", msg) end
 end
+
+--- Enemy HP follows who is really playing (gap audit item 10): when a leaver's rejoin slot runs out, or a late party
+-- member arrives, enemies spawned from now on use the current party size. Cash, tower limit and enemies already out stay.
+local function rescaleParty(why: string)
+	local n = math.clamp(#Players:GetPlayers(), 1, 4)
+	local hp = M.partyHpMult[n] * Config.DIFFICULTY[Config.MATCH_DIFFICULTY].hp
+	if math.abs(hp - (s.hpMult or 0)) < 1e-6 then return end
+	s.hpMult = hp
+	Telemetry.note("partyRescale", { why = why, players = n, hpMult = hp, wave = s.wave })
+	if why == "left" then remotes.Fx:FireAllClients("toast", `A teammate left for good. Enemies now scale for {n} player{if n == 1 then "" else "s"}.`) end
+end
+Match.rescaleParty = rescaleParty
 
 --- Lobby -> Preparation. Party size, difficulty and start cash are fixed here for the whole match.
 local function startMatch()
@@ -3080,6 +3101,13 @@ end
 
 function NPC.init(r)
 	remotes = r
+	Players.PlayerAdded:Connect(function(p) -- rejoiner or late party member mid-match: their Standard-Bearer comes back (gap audit item 10)
+		if NPC.active and not NPC.list[p.UserId] then
+			task.delay(3, function() -- after the character spawns, so the bearer appears beside them
+				if NPC.active and p.Parent and not NPC.list[p.UserId] then spawnFor(p) end
+			end)
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(p)
 		local n = NPC.list[p.UserId]
 		if n then n.part:Destroy(); NPC.list[p.UserId] = nil end
@@ -3157,6 +3185,7 @@ function Profile.load(player: Player)
 	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
 	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	pcall(function() player:SetAttribute("Matches", got.matches or 0) end) -- client: show onboarding only to new players
 	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
 	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
 	local here = false
@@ -3305,6 +3334,7 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
+	for _, pl in Players:GetPlayers() do if pl.UserId == userId then pcall(function() pl:SetAttribute("Matches", p.matches) end) end end
 	local earned = {}
 	if won then
 		p.wins += 1
@@ -3695,6 +3725,8 @@ local function sync(t)
 	end
 	m:SetAttribute("Range", math.round(stat(t, "range")))
 	m:SetAttribute("Damage", math.round(stat(t, "damage")))
+	m:SetAttribute("Cooldown", t.def.cooldown * Mods.fam("cd", t.def.family) * pmul(t, "cdMult")) -- panel shows damage per second
+	m:SetAttribute("DefId", t.defId)
 	m:SetAttribute("Targeting", t.targeting)
 	m:SetAttribute("Synergy", if not Config.FUN.shatter.enabled then nil
 		elseif t.def.family == "Siege" then `Shatter: +{math.round(Config.FUN.shatter.bonus * 100)}% vs enemies chilled by Frost`
@@ -4327,7 +4359,7 @@ function Hud.new(cb)
 	bar.Parent = g
 	for i, id in ORDER do
 		local def = Config.TOWERS[id]
-		local b = button(bar, `{i} {def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
+		local b = button(bar, `{i} {def.name}\n{def.role or ""}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
 		b.TextSize = 14
 		local icon = Config.ASSETS.images and Config.ASSETS.images["tower_" .. id]
 		if icon and icon ~= "" then -- tower picture on the left of the button once uploaded (AssetIds.luau)
@@ -4371,7 +4403,7 @@ function Hud.new(cb)
 	corner(panel)
 	self.panel = panel
 	self.pInfo = label(panel, "", UDim2.new(1, -12, 0, 130), UDim2.fromOffset(6, 6))
-	self.pInfo.TextSize, self.pInfo.TextScaled = 14, false
+	self.pInfo.TextSize, self.pInfo.TextScaled = 13, false
 	self.pInfo.TextWrapped = true
 	self.pUp = button(panel, "Upgrade", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 140), function() cb.onUpgrade() end)
 	self.pTarget = button(panel, "Target", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 186), function() cb.onTarget() end)
@@ -4498,7 +4530,8 @@ function Hud.new(cb)
 	us.BackgroundColor3, us.BackgroundTransparency, us.TextWrapped, us.Visible = Color3.fromRGB(150, 40, 40), 0.1, true, false
 	self.unsavedL = us
 	-- Alpha: build stamp + feedback box
-	local stamp = label(g, Config.ALPHA.build, UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
+	local stamp = label(g, "v" .. (string.match(Config.ALPHA.build, "%d+%.%d+%.%d+") or "?"), -- short version; the full build string stays in telemetry
+	 UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
 	stamp.TextScaled, stamp.TextSize, stamp.BackgroundTransparency, stamp.TextXAlignment = false, 10, 0.5, Enum.TextXAlignment.Left
 	stamp.TextTransparency = 0.2
 	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 44), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
@@ -4679,7 +4712,15 @@ function Hud:refreshPanel()
 	local lvl = m:GetAttribute("Level")
 	local nd, nr = m:GetAttribute("NextDamage"), m:GetAttribute("NextRange")
 	local perks = m:GetAttribute("Perks") or ""
-	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}\nDmg {m:GetAttribute("Damage")}  Range {m:GetAttribute("Range")}` .. (if nd then `\nNext: Dmg {nd}  Range {nr} + a perk` else "\nMax level") .. (if perks ~= "" then `\nPerks: {perks}` else "")
+	local def = Config.TOWERS[m:GetAttribute("DefId") or ""]
+	local cd = m:GetAttribute("Cooldown")
+	local dps = if cd and cd > 0 then ` ({math.round(m:GetAttribute("Damage") / cd)}/s)` else ""
+	local extra = if not def then "" -- what the tower is for, from the real numbers (gap audit item 7)
+		elseif def.highHpBonus then `\nx{def.highHpBonus} vs big enemies ({def.highHpThreshold}+ HP)`
+		elseif def.splashRadius then `\nSplash radius {def.splashRadius}`
+		elseif def.slowPct then `\nSlows {math.round(def.slowPct * 100)}% for {def.slowSeconds}s` .. (if def.markBonus then `, +{math.round(def.markBonus * 100)}% dmg taken` else "")
+		else ""
+	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}` .. (if def and def.role then `  ({def.role})` else "") .. `\nDmg {m:GetAttribute("Damage")}{dps}  Range {m:GetAttribute("Range")}` .. extra .. (if nd then `\nNext: Dmg {nd}  Range {nr} + a perk` else "\nMax level") .. (if perks ~= "" then `\nPerks: {perks}` else "")
 	local cost = m:GetAttribute("UpgradeCost")
 	self.pUp.Text = if cost > 0 then `Upgrade ({cost})` else "Max level"
 	self.pTarget.Text = `Target: {m:GetAttribute("Targeting")}`
@@ -4773,6 +4814,7 @@ function Hud:setState(st)
 	end
 	self:markUpgradable(st.cash)
 	self:tutorial(st)
+	self:coach(st)
 	self:feltCheck(st)
 	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation") -- results have their own Play again button (ART-63)
 	self.host.Text = if p == "Lobby" then "Start Match" else (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave")
@@ -4845,7 +4887,31 @@ function Hud:setState(st)
 end
 
 -- Guided first match (wave 1 only, no popups): override the banner with 3 plain steps; report each step once for analytics.
+--- First matches only (Config.TUTORIAL.matches): veterans keep the wave 1 banner free (gap audit item 6).
+local function newPlayer(): boolean
+	local n = Players.LocalPlayer:GetAttribute("Matches")
+	return n == nil or n < Config.TUTORIAL.matches
+end
+
+-- One-time tips the first time each thing happens in a new player's match (the Shellback card already works this way).
+function Hud:coach(st)
+	if not newPlayer() then return end
+	self.coachSeen = self.coachSeen or {}
+	local function once(key, text)
+		if self.coachSeen[key] then return end
+		self.coachSeen[key] = true
+		self:banner(text, 4, 7)
+		if self.cb.onTut then self.cb.onTut("tip_" .. key) end
+	end
+	if st.carriers > 0 then once("stolen", "A CORE WAS STOLEN! The carrier walks back to the spawn. Hit it with your hero or towers to win the core back") end
+	if st.phase == "Draft" then once("draft", "TEAM DRAFT: everyone votes for one bonus. The top pick lasts for the rest of the match") end
+	if st.phase == "WaveActive" and st.wave == 2 and not Config.HERO.disabled.mode then once("wall", "TIP: tap Wall (E) and your hero becomes a barrier that holds enemies back. Tap again to move") end
+	if st.phase == "Preparation" and st.wave == 3 and Config.FUN.overdrive.enabled then once("overdrive", "TIP: select a tower and tap Overdrive (Q) for a short burst of fast fire") end
+	if st.phase == "Preparation" and st.wave == 2 then once("perk", "TIP: upgrading a tower lets you pick a perk. Each perk changes how that tower fights") end
+end
+
 function Hud:tutorial(st)
+	if not newPlayer() then return end
 	if st.wave ~= 1 or st.carriers > 0 or (st.phase ~= "Preparation" and st.phase ~= "WaveActive") then return end
 	self.tutSeen = self.tutSeen or {}
 	local step, text
@@ -4855,7 +4921,7 @@ function Hud:tutorial(st)
 		elseif st.towers == 1 then
 			step, text = "2_second", "STEP 2/4: nice! Build a second tower. Hold WASD or the stick later to move your hero"
 		else
-			step, text = "3_start", "STEP 3/4: tap any tower to upgrade it. Press START WAVE when ready"
+			step, text = "3_start", "STEP 3/4: tap a tower to upgrade it and pick a perk. Press START WAVE when ready"
 		end
 	else
 		step, text = "4_fight", "STEP 4/4: enemies follow the road to the gate. Stand in their way with your hero. Don't let them through"
@@ -5328,8 +5394,11 @@ function Look.watchEnemies(folder: Instance)
 	for _, p in folder:GetChildren() do if p:IsA("BasePart") then dressEnemy(p) end end
 	folder.ChildAdded:Connect(function(p) if p:IsA("BasePart") then task.defer(dressEnemy, p) end end)
 	folder.ChildRemoved:Connect(function(p)
-		local d = active[p]
-		if d then active[p] = nil; d.model.Parent = nil end
+		-- Server pools enemy parts, but a part parented to nil reaches the client again as a NEW instance:
+		-- keeping the old look would leak one model per enemy, so drop it (rebuilt on the next spawn).
+		local d = active[p] or dressed[p]
+		active[p], dressed[p] = nil, nil
+		if d then d.model:Destroy() end
 	end)
 	local parts, cfs = {}, {}
 	RunService.RenderStepped:Connect(function(dt)

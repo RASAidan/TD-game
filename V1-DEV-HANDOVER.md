@@ -302,3 +302,13 @@ From the gameplay gap audit doc (items 1-5, 8, plus 23 and 27):
 27. "+SW" on the cores pill only on boss waves.
 Match test now 41 checks (M29-M38 new). Test files: D:\game\Lanternfall-V1-Battle-0.9.3.rbxlx / -Kingdom-0.9.3.rbxlx.
 Not done (design calls / later): onboarding beyond wave 1 tips, tower role labels, invite button, leaver HP rescale, balance watch items.
+
+## 0.9.5 (2026-12-16): sounds/looks merged + rest of the gap audit
+- Merged claude/sounds-visuals (own SFX, music, icons, 3D looks; silent/placeholder until ids are pasted in v1/src/shared/AssetIds.luau, steps in v1/assets/UPLOAD.md). Fixed a client leak: enemy looks are dropped when the pooled part leaves the folder.
+- Item 6 onboarding: wave 1 steps and one-time tips (core stolen, draft, Wall, perks, Overdrive) only while profile.matches < Config.TUTORIAL.matches (3). "Matches" player attribute set on load and after each paid match.
+- Item 7: tower role line on build buttons (Config.TOWERS[*].role); panel shows damage per second and the tower's special (x1.6 vs big, splash radius, slow %).
+- Item 9: "Invite friends" in the Kingdom Party panel (SocialService game invite).
+- Item 10: when a leaver's rejoin slot expires (or a late party member arrives) enemy HP for new spawns follows the current player count; Standard-Bearer respawns for rejoiners.
+- Item 25: HUD stamp shows a short "v0.9.5".
+Match test 44 checks. Test files: D:\game\Lanternfall-V1-Battle-0.9.5.rbxlx / -Kingdom-0.9.5.rbxlx.
+Still design calls (not code): items 11-21 (hero heal, Gilded in wave 4, Endless wall/leaderboard, Kingdom sinks, Hard mode).

@@ -77,7 +77,7 @@ function Hud.new(cb)
 	bar.Parent = g
 	for i, id in ORDER do
 		local def = Config.TOWERS[id]
-		local b = button(bar, `{i} {def.name}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
+		local b = button(bar, `{i} {def.name}\n{def.role or ""}\n{def.cost}`, UDim2.fromOffset(100, 56), UDim2.fromOffset((i - 1) * 104, 0), function() cb.onBuild(id) end)
 		b.TextSize = 14
 		local icon = Config.ASSETS.images and Config.ASSETS.images["tower_" .. id]
 		if icon and icon ~= "" then -- tower picture on the left of the button once uploaded (AssetIds.luau)
@@ -121,7 +121,7 @@ function Hud.new(cb)
 	corner(panel)
 	self.panel = panel
 	self.pInfo = label(panel, "", UDim2.new(1, -12, 0, 130), UDim2.fromOffset(6, 6))
-	self.pInfo.TextSize, self.pInfo.TextScaled = 14, false
+	self.pInfo.TextSize, self.pInfo.TextScaled = 13, false
 	self.pInfo.TextWrapped = true
 	self.pUp = button(panel, "Upgrade", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 140), function() cb.onUpgrade() end)
 	self.pTarget = button(panel, "Target", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 186), function() cb.onTarget() end)
@@ -248,7 +248,8 @@ function Hud.new(cb)
 	us.BackgroundColor3, us.BackgroundTransparency, us.TextWrapped, us.Visible = Color3.fromRGB(150, 40, 40), 0.1, true, false
 	self.unsavedL = us
 	-- Alpha: build stamp + feedback box
-	local stamp = label(g, Config.ALPHA.build, UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
+	local stamp = label(g, "v" .. (string.match(Config.ALPHA.build, "%d+%.%d+%.%d+") or "?"), -- short version; the full build string stays in telemetry
+	 UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
 	stamp.TextScaled, stamp.TextSize, stamp.BackgroundTransparency, stamp.TextXAlignment = false, 10, 0.5, Enum.TextXAlignment.Left
 	stamp.TextTransparency = 0.2
 	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 44), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
@@ -429,7 +430,15 @@ function Hud:refreshPanel()
 	local lvl = m:GetAttribute("Level")
 	local nd, nr = m:GetAttribute("NextDamage"), m:GetAttribute("NextRange")
 	local perks = m:GetAttribute("Perks") or ""
-	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}\nDmg {m:GetAttribute("Damage")}  Range {m:GetAttribute("Range")}` .. (if nd then `\nNext: Dmg {nd}  Range {nr} + a perk` else "\nMax level") .. (if perks ~= "" then `\nPerks: {perks}` else "")
+	local def = Config.TOWERS[m:GetAttribute("DefId") or ""]
+	local cd = m:GetAttribute("Cooldown")
+	local dps = if cd and cd > 0 then ` ({math.round(m:GetAttribute("Damage") / cd)}/s)` else ""
+	local extra = if not def then "" -- what the tower is for, from the real numbers (gap audit item 7)
+		elseif def.highHpBonus then `\nx{def.highHpBonus} vs big enemies ({def.highHpThreshold}+ HP)`
+		elseif def.splashRadius then `\nSplash radius {def.splashRadius}`
+		elseif def.slowPct then `\nSlows {math.round(def.slowPct * 100)}% for {def.slowSeconds}s` .. (if def.markBonus then `, +{math.round(def.markBonus * 100)}% dmg taken` else "")
+		else ""
+	self.pInfo.Text = `{m:GetAttribute("DisplayName")}  Lv {lvl}` .. (if def and def.role then `  ({def.role})` else "") .. `\nDmg {m:GetAttribute("Damage")}{dps}  Range {m:GetAttribute("Range")}` .. extra .. (if nd then `\nNext: Dmg {nd}  Range {nr} + a perk` else "\nMax level") .. (if perks ~= "" then `\nPerks: {perks}` else "")
 	local cost = m:GetAttribute("UpgradeCost")
 	self.pUp.Text = if cost > 0 then `Upgrade ({cost})` else "Max level"
 	self.pTarget.Text = `Target: {m:GetAttribute("Targeting")}`
@@ -523,6 +532,7 @@ function Hud:setState(st)
 	end
 	self:markUpgradable(st.cash)
 	self:tutorial(st)
+	self:coach(st)
 	self:feltCheck(st)
 	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation") -- results have their own Play again button (ART-63)
 	self.host.Text = if p == "Lobby" then "Start Match" else (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave")
@@ -595,7 +605,31 @@ function Hud:setState(st)
 end
 
 -- Guided first match (wave 1 only, no popups): override the banner with 3 plain steps; report each step once for analytics.
+--- First matches only (Config.TUTORIAL.matches): veterans keep the wave 1 banner free (gap audit item 6).
+local function newPlayer(): boolean
+	local n = Players.LocalPlayer:GetAttribute("Matches")
+	return n == nil or n < Config.TUTORIAL.matches
+end
+
+-- One-time tips the first time each thing happens in a new player's match (the Shellback card already works this way).
+function Hud:coach(st)
+	if not newPlayer() then return end
+	self.coachSeen = self.coachSeen or {}
+	local function once(key, text)
+		if self.coachSeen[key] then return end
+		self.coachSeen[key] = true
+		self:banner(text, 4, 7)
+		if self.cb.onTut then self.cb.onTut("tip_" .. key) end
+	end
+	if st.carriers > 0 then once("stolen", "A CORE WAS STOLEN! The carrier walks back to the spawn. Hit it with your hero or towers to win the core back") end
+	if st.phase == "Draft" then once("draft", "TEAM DRAFT: everyone votes for one bonus. The top pick lasts for the rest of the match") end
+	if st.phase == "WaveActive" and st.wave == 2 and not Config.HERO.disabled.mode then once("wall", "TIP: tap Wall (E) and your hero becomes a barrier that holds enemies back. Tap again to move") end
+	if st.phase == "Preparation" and st.wave == 3 and Config.FUN.overdrive.enabled then once("overdrive", "TIP: select a tower and tap Overdrive (Q) for a short burst of fast fire") end
+	if st.phase == "Preparation" and st.wave == 2 then once("perk", "TIP: upgrading a tower lets you pick a perk. Each perk changes how that tower fights") end
+end
+
 function Hud:tutorial(st)
+	if not newPlayer() then return end
 	if st.wave ~= 1 or st.carriers > 0 or (st.phase ~= "Preparation" and st.phase ~= "WaveActive") then return end
 	self.tutSeen = self.tutSeen or {}
 	local step, text
@@ -605,7 +639,7 @@ function Hud:tutorial(st)
 		elseif st.towers == 1 then
 			step, text = "2_second", "STEP 2/4: nice! Build a second tower. Hold WASD or the stick later to move your hero"
 		else
-			step, text = "3_start", "STEP 3/4: tap any tower to upgrade it. Press START WAVE when ready"
+			step, text = "3_start", "STEP 3/4: tap a tower to upgrade it and pick a perk. Press START WAVE when ready"
 		end
 	else
 		step, text = "4_fight", "STEP 4/4: enemies follow the road to the gate. Stand in their way with your hero. Don't let them through"

@@ -118,7 +118,7 @@ local play = button(gui, "PLAY (Solo)", UDim2.fromOffset(200, 48), UDim2.new(1, 
 play.AnchorPoint = Vector2.new(1, 0)
 -- ===== Party (co-op, this town only) and Rejoin =====
 local partyFrame = Instance.new("Frame")
-partyFrame.Size, partyFrame.Position, partyFrame.AnchorPoint, partyFrame.BackgroundColor3 = UDim2.fromOffset(240, 230), UDim2.new(1, -12, 1, -70), Vector2.new(1, 1), BG
+partyFrame.Size, partyFrame.Position, partyFrame.AnchorPoint, partyFrame.BackgroundColor3 = UDim2.fromOffset(240, 272), UDim2.new(1, -12, 1, -70), Vector2.new(1, 1), BG
 partyFrame.BackgroundTransparency, partyFrame.Visible, partyFrame.Parent = 0.1, false, gui
 corner(partyFrame)
 local partyTitle = label(partyFrame, "Party", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 6), 13)
@@ -133,6 +133,13 @@ for i = 1, 4 do
 	b.Activated:Connect(function() if b:GetAttribute("host") then send({ type = "partyJoin", host = b:GetAttribute("host") }) end end)
 	joinBtns[i] = b
 end
+-- Invite friends (gap audit item 9): a Roblox game invite brings them into this same town, where they can join the party.
+local invite = button(partyFrame, "Invite friends", UDim2.new(1, -12, 0, 34), UDim2.fromOffset(6, 232), function()
+	local SocialService = game:GetService("SocialService")
+	local okCan, can = pcall(function() return SocialService:CanSendGameInviteAsync(player) end)
+	if okCan and can then pcall(function() SocialService:PromptGameInvite(player) end) end
+end, Color3.fromRGB(70, 120, 80))
+invite.TextSize = 14
 local partyBtn = button(gui, "Party", UDim2.fromOffset(110, 48), UDim2.new(1, -220, 1, -60), function() partyFrame.Visible = not partyFrame.Visible end, Color3.fromRGB(60, 90, 130))
 partyBtn.AnchorPoint = Vector2.new(1, 0)
 local rejoinBtn = button(gui, "REJOIN BATTLE", UDim2.fromOffset(200, 48), UDim2.new(1, -12, 1, -114), function() send({ type = "rejoin" }) end, Color3.fromRGB(170, 110, 40))
@@ -228,7 +235,7 @@ end
 menuButton("Play (Solo)", 0.42, function() send({ type = "play" }) end, Color3.fromRGB(60, 120, 70))
 menuButton("My Kingdom", 0.52, function() menu.Visible = false end)
 menuButton("Daily Spin", 0.62, function() wheelFrame.Visible = true end, Color3.fromRGB(110, 80, 150))
-local sub = label(menu, "Co-op: open My Kingdom, tap Party, and friends in this town can join", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
+local sub = label(menu, "Co-op: tap Party to invite friends or join a party in this town", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
 sub.AnchorPoint, sub.BackgroundTransparency, sub.ZIndex, sub.TextColor3 = Vector2.new(0.5, 0), 1, 11, Color3.fromRGB(170, 180, 200)
 
 _menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)

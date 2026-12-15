@@ -69,6 +69,7 @@ function Profile.load(player: Player)
 	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
 	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	pcall(function() player:SetAttribute("Matches", got.matches or 0) end) -- client: show onboarding only to new players
 	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
 	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
 	local here = false
@@ -217,6 +218,7 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
+	for _, pl in Players:GetPlayers() do if pl.UserId == userId then pcall(function() pl:SetAttribute("Matches", p.matches) end) end end
 	local earned = {}
 	if won then
 		p.wins += 1

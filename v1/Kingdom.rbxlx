@@ -299,22 +299,22 @@ C.REMATCH = { allReady = true }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
 C.TOWERS = {
-	archer_marksman = { family = "Archer", name = "Marksman", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+	archer_marksman = { role = "Big hits, beats armour", family = "Archer", name = "Marksman", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
 		range = 36, damage = 30, cooldown = 1.4, highHpBonus = 1.6, highHpThreshold = 300, targeting = "Strongest",
 		visual = { size = V(4, 10, 4), color = Color3.fromRGB(139, 95, 60) }, beam = Color3.fromRGB(255, 230, 150) },
-	archer_rapid = { family = "Archer", name = "Rapid Volley", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
+	archer_rapid = { role = "Fast, weak vs armour", family = "Archer", name = "Rapid Volley", behaviour = "SingleTarget", cost = 150, upgradeCost = { 80, 120 },
 		range = 30, damage = 9, cooldown = 0.35, targeting = "First",
 		visual = { size = V(4, 8, 4), color = Color3.fromRGB(170, 120, 70) }, beam = Color3.fromRGB(255, 200, 90) },
-	siege_demolisher = { family = "Siege", name = "Demolisher", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+	siege_demolisher = { role = "Heavy splash", family = "Siege", name = "Demolisher", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
 		range = 34, damage = 60, cooldown = 2.4, splashRadius = 6, targeting = "First",
 		visual = { size = V(8, 5, 8), color = Color3.fromRGB(95, 95, 105) }, beam = Color3.fromRGB(255, 120, 60) },
-	siege_cluster = { family = "Siege", name = "Cluster Shot", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
+	siege_cluster = { role = "Wide splash, packs", family = "Siege", name = "Cluster Shot", behaviour = "Splash", cost = 200, upgradeCost = { 110, 160 },
 		range = 32, damage = 28, cooldown = 2.0, splashRadius = 11, targeting = "First",
 		visual = { size = V(8, 4, 8), color = Color3.fromRGB(120, 110, 95) }, beam = Color3.fromRGB(255, 160, 90) },
-	frost_deep = { family = "Frost", name = "Deep Freeze", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+	frost_deep = { role = "Strong slow", family = "Frost", name = "Deep Freeze", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
 		range = 28, damage = 6, cooldown = 1.0, slowPct = 0.45, slowSeconds = 2.5, bossSlowMult = 0.3, targeting = "First",
 		visual = { size = V(5, 9, 5), color = Color3.fromRGB(120, 200, 235) }, beam = Color3.fromRGB(150, 230, 255) },
-	frost_mark = { family = "Frost", name = "Frost Mark", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
+	frost_mark = { role = "Slow + damage mark", family = "Frost", name = "Frost Mark", behaviour = "Control", cost = 175, upgradeCost = { 90, 130 },
 		range = 30, damage = 4, cooldown = 1.0, slowPct = 0.2, slowSeconds = 2.0, bossSlowMult = 0.3,
 		markBonus = 0.2, markSeconds = 4, targeting = "First",
 		visual = { size = V(4, 7, 4), color = Color3.fromRGB(170, 190, 255) }, beam = Color3.fromRGB(190, 200, 255) },
@@ -467,7 +467,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.3 gapfix audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.5 onboarding roles invite rescale sounds-looks gapfix audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -553,6 +553,8 @@ C.LOOK = { enabled = true, towerLights = true, enemyFaces = true }
 -- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
 -- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
 C.UI = { reduceEffects = false }
+-- Onboarding (gap audit item 6): the wave 1 steps and one-time tips show only while a player has finished fewer matches than this.
+C.TUTORIAL = { matches = 3 }
 -- Client effect budget (handover rule: gameplay identical everywhere, only client cost drops). Per second, per client. Over budget,
 -- cosmetic effects are skipped (beams, hit numbers, bursts); toasts, warnings and kill cash pops are never dropped.
 C.FX_BUDGET = { beams = 40, hitNums = 12, bursts = 10 }
@@ -779,6 +781,7 @@ function Profile.load(player: Player)
 	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
 	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	pcall(function() player:SetAttribute("Matches", got.matches or 0) end) -- client: show onboarding only to new players
 	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
 	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
 	local here = false
@@ -927,6 +930,7 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
+	for _, pl in Players:GetPlayers() do if pl.UserId == userId then pcall(function() pl:SetAttribute("Matches", p.matches) end) end end
 	local earned = {}
 	if won then
 		p.wins += 1
@@ -1845,7 +1849,7 @@ local play = button(gui, "PLAY (Solo)", UDim2.fromOffset(200, 48), UDim2.new(1, 
 play.AnchorPoint = Vector2.new(1, 0)
 -- ===== Party (co-op, this town only) and Rejoin =====
 local partyFrame = Instance.new("Frame")
-partyFrame.Size, partyFrame.Position, partyFrame.AnchorPoint, partyFrame.BackgroundColor3 = UDim2.fromOffset(240, 230), UDim2.new(1, -12, 1, -70), Vector2.new(1, 1), BG
+partyFrame.Size, partyFrame.Position, partyFrame.AnchorPoint, partyFrame.BackgroundColor3 = UDim2.fromOffset(240, 272), UDim2.new(1, -12, 1, -70), Vector2.new(1, 1), BG
 partyFrame.BackgroundTransparency, partyFrame.Visible, partyFrame.Parent = 0.1, false, gui
 corner(partyFrame)
 local partyTitle = label(partyFrame, "Party", UDim2.new(1, -12, 0, 44), UDim2.fromOffset(6, 6), 13)
@@ -1860,6 +1864,13 @@ for i = 1, 4 do
 	b.Activated:Connect(function() if b:GetAttribute("host") then send({ type = "partyJoin", host = b:GetAttribute("host") }) end end)
 	joinBtns[i] = b
 end
+-- Invite friends (gap audit item 9): a Roblox game invite brings them into this same town, where they can join the party.
+local invite = button(partyFrame, "Invite friends", UDim2.new(1, -12, 0, 34), UDim2.fromOffset(6, 232), function()
+	local SocialService = game:GetService("SocialService")
+	local okCan, can = pcall(function() return SocialService:CanSendGameInviteAsync(player) end)
+	if okCan and can then pcall(function() SocialService:PromptGameInvite(player) end) end
+end, Color3.fromRGB(70, 120, 80))
+invite.TextSize = 14
 local partyBtn = button(gui, "Party", UDim2.fromOffset(110, 48), UDim2.new(1, -220, 1, -60), function() partyFrame.Visible = not partyFrame.Visible end, Color3.fromRGB(60, 90, 130))
 partyBtn.AnchorPoint = Vector2.new(1, 0)
 local rejoinBtn = button(gui, "REJOIN BATTLE", UDim2.fromOffset(200, 48), UDim2.new(1, -12, 1, -114), function() send({ type = "rejoin" }) end, Color3.fromRGB(170, 110, 40))
@@ -1955,7 +1966,7 @@ end
 menuButton("Play (Solo)", 0.42, function() send({ type = "play" }) end, Color3.fromRGB(60, 120, 70))
 menuButton("My Kingdom", 0.52, function() menu.Visible = false end)
 menuButton("Daily Spin", 0.62, function() wheelFrame.Visible = true end, Color3.fromRGB(110, 80, 150))
-local sub = label(menu, "Co-op: open My Kingdom, tap Party, and friends in this town can join", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
+local sub = label(menu, "Co-op: tap Party to invite friends or join a party in this town", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
 sub.AnchorPoint, sub.BackgroundTransparency, sub.ZIndex, sub.TextColor3 = Vector2.new(0.5, 0), 1, 11, Color3.fromRGB(170, 180, 200)
 
 _menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)

@@ -65,6 +65,13 @@ end
 
 function NPC.init(r)
 	remotes = r
+	Players.PlayerAdded:Connect(function(p) -- rejoiner or late party member mid-match: their Standard-Bearer comes back (gap audit item 10)
+		if NPC.active and not NPC.list[p.UserId] then
+			task.delay(3, function() -- after the character spawns, so the bearer appears beside them
+				if NPC.active and p.Parent and not NPC.list[p.UserId] then spawnFor(p) end
+			end)
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(p)
 		local n = NPC.list[p.UserId]
 		if n then n.part:Destroy(); NPC.list[p.UserId] = nil end

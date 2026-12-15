@@ -271,6 +271,18 @@ check("M37 late party member is let in", not p6.kicked)
 join(p7)
 check("M38 a stranger is still kicked from a live match", p7.kicked == true)
 
+flush()
+check("M39 late member rescales enemy HP up", (function() for _, n in Tel.notes do if n[1] == "partyRescale" and n[2].why == "late" then return true end end return false end)())
+
+-- gap audit item 10: a leaver whose rejoin slot runs out no longer counts for enemy HP
+leave(p7); leave(p6)
+Rejoin.slots[6] = { expires = clock + 1 }
+run(2)
+local resc
+for _, n in Tel.notes do if n[1] == "partyRescale" and n[2].why == "left" then resc = n[2] end end
+check("M40 expired leaver rescales enemy HP down", resc ~= nil and resc.players == 3, resc and resc.players)
+check("M41 expired slot is cleared", Rejoin.slots[6] == nil)
+
 -- non-host cannot restart / start / arm mid-match
 print(string.format("match test: %d passed, %d failed", pass, failN))
 if failN > 0 then error("match test failed") end

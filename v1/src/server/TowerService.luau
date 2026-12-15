@@ -100,6 +100,8 @@ local function sync(t)
 	end
 	m:SetAttribute("Range", math.round(stat(t, "range")))
 	m:SetAttribute("Damage", math.round(stat(t, "damage")))
+	m:SetAttribute("Cooldown", t.def.cooldown * Mods.fam("cd", t.def.family) * pmul(t, "cdMult")) -- panel shows damage per second
+	m:SetAttribute("DefId", t.defId)
 	m:SetAttribute("Targeting", t.targeting)
 	m:SetAttribute("Synergy", if not Config.FUN.shatter.enabled then nil
 		elseif t.def.family == "Siege" then `Shatter: +{math.round(Config.FUN.shatter.bonus * 100)}% vs enemies chilled by Frost`
