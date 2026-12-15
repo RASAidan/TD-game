@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 local CAS = game:GetService("ContextActionService")
 local player = Players.LocalPlayer
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("V1"):WaitForChild("Config"))
+local UiScale = require(script.Parent.UiScale)
+local UIS = game:GetService("UserInputService")
 
 local HeroControls = {}
 local BG = Color3.fromRGB(28, 36, 54)
@@ -23,6 +25,9 @@ function HeroControls.start(send)
 	local g = Instance.new("ScreenGui")
 	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "HeroHudGui", false, true, 1
 	g.Parent = player:WaitForChild("PlayerGui")
+	pcall(function() g.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets end)
+	g = UiScale.root(g) -- same scaled canvas as the match HUD (phone layout)
+	local lift = if UiScale.touchOnly() then 120 else 0 -- clear of the jump button
 
 	local info = Instance.new("TextLabel")
 	info.Size, info.Position, info.BackgroundColor3, info.TextColor3 = UDim2.fromOffset(300, 32), UDim2.new(0, 12, 0, 52), BG, Color3.new(1, 1, 1)
@@ -39,7 +44,7 @@ function HeroControls.start(send)
 		local i = shown
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.fromOffset(84, 52)
-		b.Position = UDim2.new(1, -12 - ((i - 1) % 3) * 90, 1, -200 - math.floor((i - 1) / 3) * 58)
+		b.Position = UDim2.new(1, -12 - ((i - 1) % 3) * 90, 1, -246 - lift - math.floor((i - 1) / 3) * 58)
 		b.AnchorPoint, b.BackgroundColor3, b.TextColor3 = Vector2.new(1, 1), BG, Color3.new(1, 1, 1)
 		b.TextScaled, b.Font, b.Text = true, Enum.Font.GothamBold, d.label
 		Instance.new("UITextSizeConstraint", b).MaxTextSize = 20
@@ -67,7 +72,7 @@ function HeroControls.start(send)
 			local text = d.label
 			if d.type == "mount" and mounted then text = "Dismount" end
 			if d.type == "mode" then text = if mode == "Wall" then "Mobile" else "Wall" end
-			text ..= ` [{d.key.Name}]` -- owner: "keyboard not bind" - the key was never shown on the button
+			if UIS.KeyboardEnabled then text ..= ` [{d.key.Name}]` end -- key hints only where there is a keyboard (not on phones)
 			b.Text = if left > 0 and not (d.type == "mount" and mounted) then `{text}\n{math.ceil(left)}` else text
 			b.BackgroundColor3 = if left > 0 or down then Color3.fromRGB(60, 60, 70) else BG
 		end

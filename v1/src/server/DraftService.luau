@@ -14,7 +14,9 @@ function Draft.reset() Draft.active, Draft.taken, st = false, {}, nil end
 
 function Draft.begin(seed: number, round: number, now: number)
 	local pool = {}
-	for _, o in D.pool do if not Draft.taken[o.id] then table.insert(pool, o) end end -- no duplicates
+	for _, o in D.pool do -- no duplicates; options for a switched-off hero skill (Config.HERO.disabled) are left out
+		if not Draft.taken[o.id] and not (o.needs and Config.HERO.disabled[o.needs]) then table.insert(pool, o) end
+	end
 	local rng = Random.new(seed + round * 7919)
 	for i = #pool, 2, -1 do local j = rng:NextInteger(1, i); pool[i], pool[j] = pool[j], pool[i] end
 	local options = {}

@@ -290,3 +290,15 @@ Deep audit before test and publish. Fixed:
 Checks: compile + lint clean; abuse 45/45, handoff 32/32, boss 8/8, match 31/31.
 Test files: D:\game\Lanternfall-V1-Battle-0.9.2.rbxlx and Lanternfall-V1-Kingdom-0.9.2.rbxlx (copies of v1/Battle.rbxlx and v1/Kingdom.rbxlx).
 Note: D:\game\Lanternfall-0.9.1.rbxlx is the OLD roblox/ prototype, not V1.
+
+## 0.9.3 gameplay gap fixes (2026-12-16)
+From the gameplay gap audit doc (items 1-5, 8, plus 23 and 27):
+1. Back to Kingdom: hosts/solo get Lobby + Kingdom on results; "Back to Kingdom" button in the Battle lobby; `leave` accepted in Lobby.
+2. Slow party members: Start waits up to MATCH.waitForPartySeconds (30) for ticket members ("Waiting 2/4 (25s)"); a ticket member who arrives after Start is let in like a rejoiner.
+3. Results show "Earned +100 wood ..." or the reason nothing was paid (Profile.grant returns the bundle as a 4th value).
+4. Phone HUD: new client/UiScale.luau. HUD and hero buttons live in a virtual 1220x620 canvas scaled to the screen; touch-only devices lift the right column 120 px clear of the jump button; key hints hidden without a keyboard.
+5. Host leaving mid-match hands the host role on (the match continues; the old host keeps a rejoin slot).
+8. Heavy Charge is left out of the draft while Charge is disabled (`needs = "charge"`); coach tips use lore names and correct boss counters (Marksman, not Frost); Horse damage line hidden at 0.
+27. "+SW" on the cores pill only on boss waves.
+Match test now 41 checks (M29-M38 new). Test files: D:\game\Lanternfall-V1-Battle-0.9.3.rbxlx / -Kingdom-0.9.3.rbxlx.
+Not done (design calls / later): onboarding beyond wave 1 tips, tower role labels, invite button, leaver HP rescale, balance watch items.

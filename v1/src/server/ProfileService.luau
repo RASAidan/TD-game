@@ -209,7 +209,8 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	if #fresh >= E.maxPaidPerHour then Profile.flag(userId, "paid-matches/hour exceeded"); return false, "hourly cap" end
 	local day = now // 86400
 	if p.daily.day ~= day then p.daily.day, p.daily.matches = day, 0 end
-	if p.daily.matches >= E.dailyFullMatches then scale *= E.overCapScale end
+	local reduced = p.daily.matches >= E.dailyFullMatches
+	if reduced then scale *= E.overCapScale end
 	p.daily.matches += 1
 	table.insert(p.paidAt, now)
 	local bundle = {}
@@ -226,7 +227,7 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	table.insert(p.recentMatchIds, matchId)
 	if #p.recentMatchIds > 100 then table.remove(p.recentMatchIds, 1) end
 	task.spawn(Profile.saveId, userId) -- persist now: a server crash after paying must not lose the reward
-	return true, nil, earned
+	return true, nil, earned, { bundle = bundle, reduced = reduced } -- 4th: what was paid, for the results screen
 end
 
 --- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).

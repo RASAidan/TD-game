@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
+local UiScale = require(script.Parent.UiScale)
 
 local Hud = {}
 local BG, FG = Color3.fromRGB(28, 36, 54), Color3.new(1, 1, 1)
@@ -35,7 +36,10 @@ function Hud.new(cb)
 	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "MatchHudGui", false, true, 1
 	pcall(function() g.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets end) -- keep clear of phone notches (ART-60 Q3)
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	local self = { gui = g, last = nil, selected = nil, buttons = {} }
+	local root = UiScale.root(g) -- phone scaling: every HUD element below lives in the scaled root (gap audit item 4)
+	local self = { gui = g, root = root, last = nil, selected = nil, buttons = {} }
+	g = root
+	local lift = if UiScale.touchOnly() then 120 else 0 -- touch: keep Roblox's jump button corner (bottom right) clear
 
 	-- Row 1: three plain stat pills. Row 2: one banner that always says what to do right now.
 	local top = Instance.new("Frame")
@@ -82,17 +86,19 @@ function Hud.new(cb)
 		end, false, ({ Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six })[i])
 	end
 
-	self.host = button(g, "Start Match", UDim2.fromOffset(150, 52), UDim2.new(1, -12, 1, -80), function() cb.onHost() end)
+	self.host = button(g, "Start Match", UDim2.fromOffset(150, 52), UDim2.new(1, -12, 1, -80 - lift), function() cb.onHost() end)
 	self.host.AnchorPoint = Vector2.new(1, 1)
-	self.mode = button(g, "Mode", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -138), function() if cb.onMode then cb.onMode() end end)
+	self.mode = button(g, "Mode", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -138 - lift), function() if cb.onMode then cb.onMode() end end)
 	self.mode.AnchorPoint = Vector2.new(1, 1)
 	-- Second Wind (lobby only): holders bring the team's one revive to the match
-	self.swBtn = button(g, "Second Wind", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -188), function() if cb.onSecondWind then cb.onSecondWind() end end)
+	self.swBtn = button(g, "Second Wind", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -308 - lift), function() if cb.onSecondWind then cb.onSecondWind() end end)
 	self.swBtn.AnchorPoint, self.swBtn.Visible = Vector2.new(1, 1), false
-	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138), function() cb.onSpeed() end)
+	self.homeLobby = button(g, "Back to Kingdom", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -188 - lift), function() cb.onLeave() end)
+	self.homeLobby.AnchorPoint, self.homeLobby.Visible = Vector2.new(1, 1), false
+	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138 - lift), function() cb.onSpeed() end)
 	self.speed.AnchorPoint = Vector2.new(1, 1)
 	-- Wave Dare (Preparation only): host taps to accept/decline; others see the offer
-	self.dare = button(g, "Dare", UDim2.fromOffset(300, 44), UDim2.new(1, -12, 1, -138), function() if cb.onDare then cb.onDare() end end)
+	self.dare = button(g, "Dare", UDim2.fromOffset(300, 44), UDim2.new(1, -12, 1, -138 - lift), function() if cb.onDare then cb.onDare() end end)
 	self.dare.AnchorPoint, self.dare.Visible = Vector2.new(1, 1), false
 	self.dare.TextScaled, self.dare.TextSize, self.dare.TextWrapped = false, 14, true
 	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 44), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
@@ -213,12 +219,7 @@ function Hud.new(cb)
 	-- Fit the results card on short phone screens (landscape ~375 pt tall): scale the whole card, never below 0.7
 	local rs = Instance.new("UIScale")
 	rs.Parent = rp
-	local function fit()
-		local h = g.AbsoluteSize.Y
-		rs.Scale = if h > 0 then math.clamp((h - 24) / 500, 0.7, 1) else 1
-	end
-	g:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	fit()
+	rs.Scale = 1 -- the scaled root (UiScale) already fits the card on short phone screens
 	-- ART-63 layout: outcome title, then the Next goal strip (the most important line), stats, buttons in the thumb zone
 	local rt = Instance.new("TextLabel")
 	rt.Size, rt.Position, rt.BackgroundTransparency, rt.Font, rt.TextScaled = UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, -84), 1, Enum.Font.GothamBlack, true
@@ -283,6 +284,9 @@ function Hud.new(cb)
 		if self.leaveIsLobby then cb.onLobby() else cb.onLeave() end
 	end)
 	self.leave.AnchorPoint = Vector2.new(0, 1)
+	-- Host / solo: Lobby AND Back to Kingdom (gap audit item 1: a solo player is always the host)
+	self.home = button(rp, "Kingdom", UDim2.fromOffset(160, 56), UDim2.new(0, 190, 1, -16), function() cb.onLeave() end)
+	self.home.AnchorPoint, self.home.Visible = Vector2.new(0, 1), false
 	self.again = button(rp, "Play again", UDim2.fromOffset(220, 64), UDim2.new(1, 0, 1, -16), function() cb.onAgain() end)
 	self.again.AnchorPoint, self.again.BackgroundColor3 = Vector2.new(1, 1), Color3.fromRGB(60, 150, 80)
 	self.cb = cb
@@ -468,7 +472,7 @@ end
 function Hud:setState(st)
 	self.last = st
 	if self.logo then self.logo.Visible = st.phase == "Lobby" end
-	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.sw and not st.sw.used and st.phase ~= "Lobby" then " +SW" else "")
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.sw and not st.sw.used and st.phase ~= "Lobby" and st.bossWave then " +SW" else "")
 	local mySw = Players.LocalPlayer:GetAttribute("SecondWind") or 0
 	local swBy = st.sw and st.sw.by
 	self.swBtn.Visible = Config.SECOND_WIND.enabled and st.phase == "Lobby" and (mySw > 0 or swBy ~= nil)
@@ -514,6 +518,9 @@ function Hud:setState(st)
 	self.host.Text = if p == "Lobby" then "Start Match" else (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave")
 	local md = Config.MODES[st.mode or Config.DEFAULT_MODE]
 	self.mode.Visible = p == "Lobby"
+	self.homeLobby.Visible = p == "Lobby"
+	local wt = st.waiting -- party members still loading: Start waits for them (gap audit item 2)
+	if isHost and p == "Lobby" and wt then self.host.Text = `Waiting {wt.of - wt.n}/{wt.of} ({wt.left}s)` end
 	self.mode.Text = if isHost then `{md.label}  (tap to change)` else md.label
 	self.speed.Visible = isHost and p == "WaveActive"
 	local dr = st.dare
@@ -555,12 +562,15 @@ function Hud:setState(st)
 		end
 		self.leaveIsLobby = isHost
 		self.leave.Text = if isHost then "Lobby" else "Back to Kingdom"
-		self.leave.Visible = isHost or Config.PLACES.enabled
+		self.leave.Visible = true
+		self.home.Visible = isHost
 		local lines = { `Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		local payL = r.pay and r.pay[tostring(Players.LocalPlayer.UserId)] -- what this player earned, or why nothing (gap audit item 3)
+		if payL then table.insert(lines, `<font color="#ffd75a"><b>{payL}</b></font>`); table.insert(lines, "") end
 		if unsaved then table.insert(lines, `<font color="#ff7070"><b>NOT SAVED:</b> saving was unavailable, so your rewards from this match will not be kept.</font>`); table.insert(lines, "") end
 		for _, pl in r.players do
 			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
-			table.insert(lines, `  Towers {pl.towerDamage} dmg ({pl.towers} built)  Hero {pl.heroDamage}  Horse {pl.mountDamage}`)
+			table.insert(lines, `  Towers {pl.towerDamage} dmg ({pl.towers} built)  Hero {pl.heroDamage}` .. (if pl.mountDamage > 0 then `  Horse {pl.mountDamage}` else ""))
 			table.insert(lines, `  Rally buffs {pl.rally}  Wall {pl.wall}s  Cores recovered {pl.recovered}  Kills {pl.kills}`)
 		end
 		table.insert(lines, "")
@@ -610,7 +620,7 @@ function Hud:feltCheck(st)
 	if not self.feltFrame then
 		local f = Instance.new("Frame")
 		f.Size, f.Position, f.AnchorPoint, f.BackgroundColor3, f.BackgroundTransparency = UDim2.fromOffset(330, 78), UDim2.new(0, 12, 1, -150), Vector2.new(0, 1), BG, 0.2
-		f.Parent = self.gui
+		f.Parent = self.root
 		corner(f)
 		self.feltFrame = f
 		self.feltTitle = label(f, "", UDim2.new(1, -8, 0, 28), UDim2.fromOffset(4, 4))

@@ -18,6 +18,7 @@ C.SCHED = { enemyHz = 20, towerHz = 8, hudHz = 5, maxCatchup = 3 }
 C.MATCH = {
 	cores = 10, prepSeconds = 18, waves = 10, simWaves = 10, -- default = Normal (launch mode, owner 2026-12-15). Per-mode wave count and drafts live in C.MODES
 	draftWaves = { [3] = true, [6] = true, [9] = true }, -- Normal drafts; Endless uses C.MODES.Endless.draftWaves
+	waitForPartySeconds = 30, -- Start waits up to this long for party members on the Kingdom ticket who are still loading
 	maxTowers = 20, -- owner playtest 2026-12-15: 16 too strict. Base for a solo player; the team limit grows with party size and wave, see C.towerLimit
 	towersPerExtraPlayer = 2, towersPer10Waves = 2, towerCap = 40, speeds = { 1, 1.5, 2 }, sellRefund = 0.7,
 	startCash = 500, waveClearBase = 60, waveClearPerWave = 10,
@@ -228,7 +229,7 @@ C.DRAFT = {
 		{ id = "iron_will", cat = "Defence", name = "Iron Will", text = "Hero max health +30%.", mods = { heroHp = 1.30 } },
 		{ id = "swift_wardens", cat = "Defence", name = "Warded Vault", text = "Carriers need +10s longer to escape.", mods = { carrierSeconds = 10 } },
 		{ id = "quick_hands", cat = "Hero and Mount", name = "Quick Hands", text = "Hero abilities recharge 20% faster, max health -15%.", mods = { heroCd = 0.8, heroHp = 0.85 } },
-		{ id = "heavy_charge", cat = "Hero and Mount", name = "Heavy Charge", text = "Horse charge +50% damage, 30% longer recovery.", mods = { chargeDmg = 1.5, chargeCd = 1.3 } },
+		{ id = "heavy_charge", cat = "Hero and Mount", name = "Heavy Charge", text = "Horse charge +50% damage, 30% longer recovery.", mods = { chargeDmg = 1.5, chargeCd = 1.3 }, needs = "charge" }, -- left out while Charge is off
 		{ id = "banner_drill", cat = "NPC Support", name = "Banner Drill", text = "Rally Standard activates 20% more often.", mods = { rallyInterval = 0.8 } },
 		{ id = "bounty_hunt", cat = "Economy", name = "Bounty Hunt", text = "Kill rewards +15%, wave clear bonus -10%.", mods = { bounty = 1.15, clearBonus = 0.9 } },
 		{ id = "salvage", cat = "Economy", name = "Salvage", text = "Selling towers refunds +15% more.", mods = { sell = 0.15 } },
@@ -314,7 +315,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.2 audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.3 gapfix audit wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -326,7 +327,7 @@ C.ECON = {
 	minContribution = 300,    -- damage-equivalent a player must contribute to be paid (one token tower then AFK is not enough)
 	flagFreezeAt = 5,         -- this many flags freezes the account's rewards until the owner clears it
 }
-C.NEXT_GOAL = "Next goal: Kingdom progression arrives in Phase 3. Try a harder composition next run."
+C.NEXT_GOAL = "Next goal: spend your rewards in the Kingdom, then try a new tower mix."
 
 -- Fun mechanics pass (build 0.5.0, 2026-12-15). Each block has its own switch; enabled=false restores the old behaviour exactly.
 -- ALL NUMBERS PROVISIONAL and untested in play; the sim models none of them (it stays a guide only).

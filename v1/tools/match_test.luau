@@ -228,6 +228,49 @@ check("M27 host handed over in lobby", snap().hostId == 2, snap().hostId)
 Match.request(guest, { type = "start" })
 check("M28 new host can start", snap().phase == "Preparation")
 
+-- gap audit item 5: the host leaving a live match hands the host role on; the match goes on
+join(host) -- host comes back (rejoin slot) as a normal player
+leave(guest) -- the current host (guest) drops mid-match
+st = snap()
+check("M29 host left mid-match: match goes on", st.phase == "Preparation" or st.phase == "WaveActive", st.phase .. " " .. tostring(st.reason))
+check("M30 host role handed to the remaining player", st.hostId == 1, st.hostId)
+join(guest)
+
+-- gap audit item 3: the results show what each player earned, or why nothing was paid
+Profile.grant = function(uid) if uid == 1 then return true, nil, {}, { bundle = { wood = 100, stone = 40 }, reduced = false } end return false, "lost too early" end
+Match.request(host, { type = "nextWave" })
+run(2)
+Core.lost = 9
+mods.EnemyService.onLeak({ def = { boss = true }, type = "SiegeWarden" })
+st = snap()
+local p1, p2 = st.results and st.results.pay and st.results.pay["1"], st.results and st.results.pay and st.results.pay["2"]
+check("M31 paid player sees what they earned", p1 and string.find(p1, "+100 wood", 1, true) ~= nil, p1)
+check("M32 unpaid player sees why", p2 and string.find(p2, "No reward", 1, true) ~= nil, p2)
+
+-- gap audit item 1: leave works from the Battle lobby (solo players and hosts can go home)
+local left = 0
+Handoff.returnToKingdom = function() left += 1; return true end
+Match.request(host, { type = "restart", lobby = true })
+Match.request(host, { type = "leave" })
+check("M33 leave works from the lobby", left == 1, left)
+
+-- gap audit item 2: Start waits for party members still loading; a late ticket member is let into the live match
+Handoff.checkJoin = function() return "ok", { hostUserId = 1, partyUserIds = { 1, 2, 5, 6 } } end
+local p5, p6, p7 = newPlayer(5), newPlayer(6), newPlayer(7)
+Profile.loaded[5], Profile.loaded[6], Profile.loaded[7] = profile(), profile(), profile()
+join(p5)
+check("M34 lobby shows who is still loading", snap().waiting and snap().waiting.n == 1 and snap().waiting.of == 4, snap().waiting and snap().waiting.n)
+Match.request(host, { type = "start" })
+check("M35 Start held while a party member loads", snap().phase == "Lobby")
+run(31)
+Match.request(host, { type = "start" })
+check("M36 Start goes after the wait", snap().phase == "Preparation")
+Rejoin.onJoin = function() return false end
+join(p6)
+check("M37 late party member is let in", not p6.kicked)
+join(p7)
+check("M38 a stranger is still kicked from a live match", p7.kicked == true)
+
 -- non-host cannot restart / start / arm mid-match
 print(string.format("match test: %d passed, %d failed", pass, failN))
 if failN > 0 then error("match test failed") end

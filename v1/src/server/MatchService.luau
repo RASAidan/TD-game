@@ -24,6 +24,8 @@ local lastEndAt = nil -- os.clock() of the last results screen (rematch timing, 
 
 local M = Config.MATCH
 local Match = {}
+local payLine -- defined above end_
+local missingMembers -- defined below isHost (used by the snapshot too)
 local s = {}
 local remotes
 
@@ -32,7 +34,8 @@ local function newState()
 		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "",
 		combo = 0, comboLast = 0, bestCombo = 0, comboCash = 0, earlyCash = 0, gildedKills = 0,
 		dareOffer = nil, dareAccepted = false, dare = nil, daresTaken = 0, daresFlawless = 0, odReady = {},
-		preview = nil, introDone = {}, ready = {}, swBy = nil, swUsed = false,
+		preview = nil, introDone = {}, ready = {}, swBy = nil, swUsed = false, pay = {},
+		expected = s.expected, arrived = s.arrived or {}, expectSince = s.expectSince, -- party ticket: survives rematches
 		mode = s.mode or Config.DEFAULT_MODE } -- mode survives restart (host's last pick)
 end
 
@@ -203,6 +206,27 @@ local function startWave()
 	remotes.Fx:FireAllClients("toast", (if waveHasBoss(s.wave) then "BOSS WAVE " else "Wave ") .. s.wave .. ": " .. table.concat(names, ", ") .. " incoming")
 end
 
+--- One plain results line per player: what they earned, or why nothing was paid (gap audit item 3).
+local REFUSED = {
+	["no participation"] = "No reward: you need to help more (build, fight or guard) to be paid.",
+	["too short"] = `No reward: matches under {Config.ECON.minSecondsForPay} seconds do not pay.`,
+	["lost too early"] = `No reward: a loss pays only after clearing {Config.ECON.minWavesForLossPay} waves.`,
+	["hourly cap"] = "No reward: too many paid matches this hour. Take a short break.",
+	frozen = "No reward: rewards are paused on this account. Contact the game owner.",
+	duplicate = "Reward already paid for this match.",
+}
+payLine = function(ok, why, paid, _info)
+	if not ok then return REFUSED[why or ""] or "No reward this time (saving was unavailable)." end
+	local parts = {}
+	for _, r in Config.RESOURCES do
+		local n = paid and paid.bundle[r]
+		if n and n > 0 then table.insert(parts, `+{n} {string.lower(r)}`) end
+	end
+	local line = if #parts > 0 then "Earned " .. table.concat(parts, "  ") else "No resources this time."
+	if paid and paid.reduced then line ..= `  (over {Config.ECON.dailyFullMatches} matches today: reduced pay)` end
+	return line
+end
+
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
 	s.preview, s.ready = nil, {}
@@ -233,8 +257,9 @@ local function end_(phase, reason)
 		info.participated = st ~= nil and score >= Config.ECON.minContribution -- AFK / token-effort players are never paid
 		info.flawless = won and M.cores - Core.lost >= M.cores
 		info.difficulty = Config.MATCH_DIFFICULTY
-		local ok, why, earned = Profile.grant(pl.UserId, s.matchId, scale, won, info) -- idempotent by matchId
+		local ok, why, earned, paid = Profile.grant(pl.UserId, s.matchId, scale, won, info) -- idempotent by matchId
 		if not ok then print(`[V1Econ] no pay user={pl.UserId}: {why}`) end
+		s.pay[tostring(pl.UserId)] = payLine(ok, why, paid, info)
 		if earned and #earned > 0 then
 			Telemetry.note("secondWindEarned", { uid = pl.UserId, why = earned })
 			remotes.Fx:FireClient(pl, "toast", "You earned a SECOND WIND! Bring it to a boss fight from the lobby.")
@@ -327,10 +352,16 @@ local function coachTip(won)
 	local worst, n = nil, 0
 	for k, v in lb do if v > n then worst, n = k, v end end
 	if s.cash >= 300 and not won then return `You ended with {s.cash} unspent cash. Spend it on towers or upgrades before the next wave.` end
-	if worst == "SiegeWarden" then return "The boss got through. Frost slows it hard and Siege hits it for extra damage. Stand your hero in its path." end
-	if worst == "Brute" and (mix.Siege or 0) == 0 then return "Brutes (armoured) leaked and you have no Siege towers. Add a Demolisher or Marksman." end
-	if worst == "Runner" and (mix.Frost or 0) == 0 then return "Runners got past. A Frost tower slows them, or Rapid Volley covers the start of the road." end
-	if worst == "Grunt" then return "Grunts leaked in numbers. Splash (Cluster Shot) clears packs; spread towers along the whole road." end
+	local marks = 0
+	for _, t in TowerService.towers do if t.defId == "archer_marksman" then marks += 1 end end
+	local L = function(id) return Config.ENEMIES[id].lore or id end
+	if worst == "SiegeWarden" then -- counters from the real numbers: Marksman x1.6 vs high HP; Frost slows the boss only 30%
+		if marks == 0 then return `{L("SiegeWarden")} got through. Marksman towers hit it hardest; build two near the gate before wave 10.` end
+		return `{L("SiegeWarden")} got through. Upgrade your Marksmen, and Bash it when it raises the war drums. Frost barely slows it.`
+	end
+	if worst == "Brute" and (mix.Siege or 0) == 0 and marks == 0 then return `{L("Brute")}s (armoured) leaked. Big hits beat armour: add a Marksman or a Demolisher.` end
+	if worst == "Runner" and (mix.Frost or 0) == 0 then return `{L("Runner")}s got past. A Frost tower slows them, or Rapid Volley covers the start of the road.` end
+	if worst == "Grunt" then return `{L("Grunt")}s leaked in numbers. Splash (Cluster Shot) clears packs; spread towers along the whole road.` end
 	if won and M.cores - Core.lost >= M.cores then return "Perfect defence. Try a different tower mix or fewer towers for a harder run." end
 	if #TowerService.towers < TowerService.limit - 4 then return `You used {#TowerService.towers} of {TowerService.limit} tower slots. More towers means more coverage.` end
 	return "Upgrade towers near the gate and keep the hero on the busiest stretch."
@@ -383,7 +414,7 @@ local function results()
 	end
 	for _, r in out do r.share = if total > 0 then math.round(r.score / total * 100) else 0 end
 	return { daresTaken = s.daresTaken, daresFlawless = s.daresFlawless, bestCombo = s.bestCombo, comboCash = s.comboCash, earlyCash = s.earlyCash, gildedKills = s.gildedKills, players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
-		tip = coachTip(s.phase == "Victory"), goal = nextGoal(s.phase == "Victory") or Config.NEXT_GOAL, goals = goalsFor() }
+		tip = coachTip(s.phase == "Victory"), goal = nextGoal(s.phase == "Victory") or Config.NEXT_GOAL, goals = goalsFor(), pay = s.pay }
 end
 
 --- userIds playing on a temporary (never saved) profile: storage down, or the previous server held the save > 20 s. Shown as a warning.
@@ -415,7 +446,8 @@ local function snapshot()
 		phase = s.phase, wave = s.wave, waves = Config.MODES[s.mode].waves, mode = s.mode, cash = s.cash, cores = M.cores - Core.lost, maxCores = M.cores,
 		carriers = #Core.carriers, carrierLeft = Core.carrierLeft(now), draft = Draft.snapshot(now), adj = s.adj,
 		speed = s.speed, timeLeft = if s.phase == "Preparation" then math.max(0, s.phaseEnd - now) else 0,
-		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers,
+		hostId = s.hostId, enemies = EnemyService.count() + #s.queue, towers = #TowerService.towers, bossWave = s.wave > 0 and waveHasBoss(s.wave),
+		waiting = if s.phase == "Lobby" then (function() local n, left = missingMembers(); return if n > 0 and left > 0 then { n = n, of = #s.expected, left = math.ceil(left) } else nil end)() else nil,
 		maxTowers = TowerService.limit, reason = s.reason, unsaved = unsavedIds(),
 		dare = if s.dareOffer and s.phase == "Preparation" then { name = s.dareOffer.name, desc = s.dareOffer.desc, accepted = s.dareAccepted, pay = Config.FUN.dare.payMult } else nil,
 		daring = if s.dare and s.phase == "WaveActive" then s.dare.name else nil,
@@ -465,11 +497,20 @@ function Match.init(r)
 			return
 		end
 		live = s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" -- phase may have moved while waiting
-		if live and not Rejoin.onJoin(p) then
+		-- A party member on the ticket who loaded after Start is let in like a rejoiner (gap audit item 2).
+		local late = live and s.expected ~= nil and table.find(s.expected, p.UserId) ~= nil and not s.arrived[p.UserId]
+		if live and not Rejoin.onJoin(p) and not late then
 			p:Kick("Match in progress. Join the next one.") -- only slot holders may enter a live match
 			return
 		end
+		if late then Telemetry.event("lateJoin", { uid = p.UserId, wave = s.wave }) end
 		if live then Handoff.clearRejoin(p.UserId) end
+		s.arrived[p.UserId] = true
+		if ticket and type(ticket.partyUserIds) == "table" and not s.expected then -- who the Kingdom sent: Start waits for them
+			s.expected = {}
+			for _, id in ticket.partyUserIds do if type(id) == "number" then table.insert(s.expected, id) end end
+			s.expectSince = os.clock()
+		end
 		if ticket and s.phase == "Lobby" then -- Kingdom handoff: the ticket names the host and the mode
 			if Players:GetPlayerByUserId(ticket.hostUserId) then s.hostId = ticket.hostUserId end
 			if type(ticket.mode) == "string" and Config.MODES[ticket.mode] then s.mode = ticket.mode end
@@ -477,20 +518,22 @@ function Match.init(r)
 		claimHost()
 	end)
 	Players.PlayerRemoving:Connect(function(p)
-		if p.UserId == s.hostId and s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
-			end_("Defeat", "Host left") -- no host migration in V1
-		elseif s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat" then
-			Rejoin.onLeave(p, false) -- non-host: slot held 90 s; towers keep their owner id
+		local live = s.phase ~= "Lobby" and s.phase ~= "Victory" and s.phase ~= "Defeat"
+		if live then
+			-- Anyone who leaves a live match (host included) keeps a rejoin slot; the match goes on (gap audit item 5).
+			Rejoin.onLeave(p, false) -- slot held REJOIN.seconds; towers keep their owner id
 			Handoff.markRejoin(p.UserId) -- lets the Kingdom offer "Rejoin battle" for the same window
 		end
 		if p.UserId == s.swBy and s.phase == "Lobby" then s.swBy = nil end -- their Second Wind leaves with them
-		-- Host left in the lobby or on the results screen: hand the host role on, or nobody could start / play again.
-		-- (A live match already ended above: no host migration mid-match in V1.) Deferred: p is still listed during PlayerRemoving.
+		-- Host left (lobby, live match or results): hand the host role to the next player. Deferred: p is still listed now.
 		if p.UserId == s.hostId then
 			task.defer(function()
 				s.hostId = nil
 				claimHost()
 				s.ready = {}
+				local h = s.hostId and Players:GetPlayerByUserId(s.hostId)
+				if h then remotes.Fx:FireAllClients("toast", `{p.DisplayName} left. {h.DisplayName} is now the host.`) end
+				if h and live then Telemetry.count("hostMigrated") end
 			end)
 		end
 	end)
@@ -561,6 +604,14 @@ end
 
 local function isHost(p) return p.UserId == s.hostId end
 
+--- Party members on the ticket who have not arrived yet, and how long Start still waits for them.
+missingMembers = function(): (number, number)
+	if not s.expected then return 0, 0 end
+	local n = 0
+	for _, id in s.expected do if not s.arrived[id] then n += 1 end end
+	return n, math.max(0, (s.expectSince or 0) + Config.MATCH.waitForPartySeconds - os.clock())
+end
+
 local function towerOwnerOrHost(p, id)
 	for _, t in TowerService.towers do
 		if t.id == id then return t.ownerUserId == p.UserId or isHost(p) end
@@ -607,7 +658,14 @@ function Match.request(p, d)
 	local building = s.phase == "Preparation" or s.phase == "WaveActive"
 	local heroOk = building or s.phase == "Lobby" -- hero keys/buttons also work in the lobby for practice
 	if t == "start" then
-		if isHost(p) and s.phase == "Lobby" then startMatch() end
+		if isHost(p) and s.phase == "Lobby" then
+			local missing, waitLeft = missingMembers()
+			if missing > 0 and waitLeft > 0 then
+				reply(p, false, `Waiting for {missing} party member(s) to load ({math.ceil(waitLeft)}s)`)
+			else
+				startMatch()
+			end
+		end
 	elseif t == "nextWave" then
 		if isHost(p) and s.phase == "Preparation" then
 			local EC = Config.FUN.earlyCall -- unused prep time (in game seconds) becomes team cash
@@ -680,9 +738,10 @@ function Match.request(p, d)
 	elseif t == "feedback" then
 		local _ok, msg = Alpha.feedback(p, d.text, { phase = s.phase, wave = s.wave, cores = M.cores - Core.lost, cash = s.cash })
 		remotes.Fx:FireClient(p, "toast", msg)
-	elseif t == "leave" then
-		if s.phase == "Victory" or s.phase == "Defeat" then
-			if Handoff.returnToKingdom({ p }) then remotes.Fx:FireClient(p, "toast", "Returning to the Kingdom...") end
+	elseif t == "leave" then -- results screen or the Battle lobby (solo players and hosts too: gap audit item 1)
+		if s.phase == "Victory" or s.phase == "Defeat" or s.phase == "Lobby" then
+			if Handoff.returnToKingdom({ p }) then remotes.Fx:FireClient(p, "toast", "Returning to the Kingdom...")
+			elseif not Handoff.live() then remotes.Fx:FireClient(p, "toast", "Local test: the Kingdom is a separate file (Kingdom.rbxlx)") end
 		end
 	elseif t == "secondWind" then -- a holder arms (or disarms) the team's one Second Wind, lobby only
 		local prof = Profile.loaded[p.UserId]
