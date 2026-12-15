@@ -41,9 +41,20 @@ C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 
 C.ENEMIES = {
 	Grunt  = { lore = "Mistling", hp = 100,  speed = 10, armour = 0, bounty = 8, dps = 10,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
 	Runner = { lore = "Skitter", hp = 55,   speed = 17, armour = 0, bounty = 6, dps = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
-	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120),
+		crack = { atHp = 0.5, armour = 2 } }, -- DECIDED (owner 2026-12-15, ART-61): plates crack at 50% HP, armour 4 -> 2 (server decides)
 	SiegeWarden = { lore = "Old Cragmaw", hp = 4000, speed = 6, armour = 6, bounty = 250, dps = 60, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
 }
+
+--- Current base armour of an enemy (before Wave Dare armour). Plate crack (ART-61): once HP first drops to atHp of max, armour
+--- drops for good. `cracked` is the enemy's own flag (set by the server the moment it happens), so a heal could never re-armour it.
+function C.armourOf(def, cracked: boolean?): number
+	if cracked and def.crack then return def.crack.armour end
+	return def.armour
+end
+function C.shouldCrack(def, hp: number, maxHp: number): boolean
+	return def.crack ~= nil and maxHp > 0 and hp > 0 and hp / maxHp <= def.crack.atHp
+end
 
 -- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
 C.WAVES = {
@@ -58,6 +69,31 @@ C.WAVES = {
 	{ { "Brute", 6, 2.2 }, { "Runner", 12, 0.6 }, { "Grunt", 14, 0.8 } },
 	{ { "SiegeWarden", 1, 2.0 }, { "Brute", 4, 2.5 }, { "Grunt", 16, 0.8 } },
 }
+
+-- Authored wave sheet for waves 1-5 (plan/DES-20-WAVES-1-5.md, waves-1-5.json): exact spawn times, a live-enemy cap, authored bursts,
+-- own prep times. The Director never touches these waves. ON (design decision 2026-12-15, V1-DESIGN-DECISIONS.md D1): the sheet was
+-- written against master HP 60/40/200; we keep Config HP (owner found Normal easy). Waves 6+ use C.WAVES. enabled=false = old waves 1-5.
+C.WAVE_SHEET = { enabled = true, firstPrepSeconds = 30, prepSeconds = { [2] = 20, [3] = 20, [4] = 20, [5] = 35 }, waves = {
+	[1] = { cap = 4, burstAt = nil, spawns = { { 0, "Grunt" }, { 2.0, "Grunt" }, { 4.0, "Grunt" }, { 6.0, "Grunt" }, { 11.0, "Grunt" }, { 13.0, "Grunt" }, { 15.0, "Grunt" }, { 20.0, "Grunt" }, { 22.0, "Grunt" }, { 24.0, "Grunt" } } },
+	[2] = { cap = 6, burstAt = 27.6, spawns = { { 0, "Grunt" }, { 1.8, "Grunt" }, { 3.6, "Grunt" }, { 5.4, "Grunt" }, { 10.4, "Grunt" }, { 12.2, "Grunt" }, { 14.0, "Grunt" }, { 19.0, "Grunt" }, { 20.8, "Grunt" }, { 22.6, "Grunt" }, { 27.6, "Grunt" }, { 28.1, "Grunt" }, { 28.6, "Grunt" } } },
+	[3] = { cap = 8, burstAt = 30.8, spawns = { { 0, "Grunt" }, { 1.6, "Grunt" }, { 3.2, "Grunt" }, { 4.8, "Grunt" }, { 8.8, "Runner" }, { 12.8, "Grunt" }, { 14.3, "Grunt" }, { 15.8, "Grunt" }, { 17.3, "Grunt" }, { 22.3, "Grunt" }, { 23.8, "Grunt" }, { 25.3, "Grunt" }, { 26.8, "Grunt" }, { 30.8, "Runner" }, { 31.1, "Runner" }, { 31.4, "Runner" }, { 31.7, "Runner" }, { 32.0, "Runner" } } },
+	[4] = { cap = 10, burstAt = nil, spawns = { { 0, "Brute" }, { 5.0, "Brute" }, { 13.0, "Brute" }, { 18.0, "Brute" } } },
+	[5] = { cap = 12, burstAt = 28.4, spawns = { { 0, "Brute" }, { 5, "Grunt" }, { 6.4, "Grunt" }, { 7.8, "Grunt" }, { 9.2, "Grunt" }, { 14.2, "Brute" }, { 19.2, "Grunt" }, { 20.6, "Grunt" }, { 22.0, "Grunt" }, { 23.4, "Grunt" }, { 28.4, "Runner" }, { 28.7, "Runner" }, { 29.0, "Runner" }, { 29.3, "Runner" }, { 29.6, "Runner" }, { 29.9, "Runner" }, { 30.2, "Runner" } } },
+} }
+
+--- The authored sheet entry for a wave, or nil (sheet off, or a wave it does not cover).
+function C.sheetWave(n: number)
+	return if C.WAVE_SHEET.enabled then C.WAVE_SHEET.waves[n] else nil
+end
+--- Preparation seconds before wave n (sheet times when the sheet is on).
+function C.prepSeconds(n: number): number
+	local SH = C.WAVE_SHEET
+	if SH.enabled then
+		if n == 1 then return SH.firstPrepSeconds end
+		if SH.prepSeconds[n] then return SH.prepSeconds[n] end
+	end
+	return C.MATCH.prepSeconds
+end
 
 -- Endless extension (waves 11-100): counts grow 3.5%/wave, gaps tighten, enemy HP x1.09 per wave (compounding), a Siege Warden every 10th wave
 -- (a second one from wave 40, a third from 70). Provisional "as hard as it goes" design; nothing here is balanced.
@@ -93,6 +129,20 @@ end
 function C.waveHp(n) return if n <= 10 then 1 else 1.09 ^ (n - 10) end
 
 C.TARGETING = { "First", "Last", "Strongest", "Weakest", "Closest" }
+
+-- First design pass (ART-60..64, plan/ART-60-FIRST-PASS-SPECS.md). PROVISIONAL presentation rules; gameplay is unchanged except the
+-- 3 s burst pause below.
+-- Burst warning (ART-60): a group whose spawn gap is <= maxGap and count >= minCount is a "burst". The server warns warnSeconds before
+-- its first spawn and holds that spawn until the warning has run its full time (DES-21: L = 3 s). Timing is server time only.
+C.BURST = { enabled = true, warnSeconds = 3, maxGap = 0.75, minCount = 5, sheetWindow = 3.5 } -- sheetWindow: authored burst = spawns within 3.5 s of burstAt
+-- Shellback intro (ART-61): name card shown in a player's first `cards` matches that contain a Shellback (profile counter), then audio only.
+C.INTRO = { enabled = true, enemy = "Brute", cards = 3, text = "SHELLBACK: armoured. Heavy hits crack it." }
+-- Armoured hit numbers (ART-61): grey when armour cut the hit, white when the hit did > 2x what armour removed. One number per enemy per minGap.
+C.HITNUM = { enabled = true, minGap = 0.25 }
+-- Last stand (ART-64): client-only glow when cores <= this during a wave. Art only, no stat.
+C.LAST_STAND = { enabled = true, cores = 2 }
+-- Rematch (ART-63): non-hosts can mark ready; the match restarts when the host taps Play again or everyone is ready.
+C.REMATCH = { allReady = true }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
 C.TOWERS = {
@@ -264,7 +314,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.4 handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.0 wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -322,7 +372,23 @@ C.SFX = {
 	reward = { id = "rbxasset://sounds/volume_slider.ogg", vol = 0.8, pitch = 2.0, gap = 0.1 },
 	alarm = { id = "rbxasset://sounds/action_jump_land.mp3", vol = 1.0, pitch = 0.5, gap = 0.5 },
 	boom = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 0.7, gap = 0.3 },
+	-- ART-60/61 placeholders (real horn / plate clangs need uploads): burst horn, Shellback cue (2 clangs), plate crack
+	horn = { id = "rbxasset://sounds/action_get_up.mp3", vol = 1.0, pitch = 0.75, gap = 1.0 },
+	clang = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.5, pitch = 2.4, gap = 0.2 },
+	clang2 = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 2.0, gap = 0.2 },
+	crack = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.6, pitch = 2.8, gap = 0.15 },
 }
+-- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
+-- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
+C.UI = { reduceEffects = false }
+-- Client effect budget (handover rule: gameplay identical everywhere, only client cost drops). Per second, per client. Over budget,
+-- cosmetic effects are skipped (beams, hit numbers, bursts); toasts, warnings and kill cash pops are never dropped.
+C.FX_BUDGET = { beams = 40, hitNums = 12, bursts = 10 }
+-- Second Wind (plan/15 section 7, owner idea, DECIDED to exist; numbers PROVISIONAL): an ultra-rare saved item. Armed in the LOBBY by a
+-- holder (never offered after a defeat or mid-match); if the team runs out of cores on a BOSS wave, it is used once: the match goes on
+-- with `restoreCores`. One per team per match. Earned only by milestones (no random drops, no timers); not for sale in V1.
+-- Earn: first win at each difficulty, first flawless win (all cores), then every `everyWins` wins (~1 per 15-25 matches at 80% wins).
+C.SECOND_WIND = { enabled = true, cap = 3, restoreCores = 3, everyWins = 20 }
 function C.valorLevel(v: number): number
 	local lv = 1
 	for i, need in C.FUN.valor.levels do if v >= need then lv = i end end

@@ -443,6 +443,48 @@ do -- E5: crash after paying a match
 	local sp = stored(store, pl)
 	check("E5", sp ~= nil and sp.resources.wood >= 100, `stored wood after crash {sp and sp.resources.wood}`)
 end
+do -- E6 (2026-12-15): player leaves while the load waits for another server's lock -> no orphan lock, nothing kept loaded
+	local store = newStore()
+	local a, b = newServer("E6a", store, "battle"), newServer("E6b", store, "battle")
+	local pl = P(); a.join(pl); advance(1)
+	b.join(pl); advance(1) -- b polls: a holds the lock
+	b.leave(pl); advance(1)
+	a.leave(pl); advance(30) -- a releases; b's pending load then gets the lock for a player who already left
+	advance(130) -- past b's heartbeat
+	local sp = stored(store, pl)
+	check("E6", b.p(pl) == nil and sp ~= nil and sp.lock == nil, `b still holds profile {b.p(pl) ~= nil}, stored lock {sp and sp.lock and sp.lock.job}`)
+	a.crash(); b.crash()
+end
+
+-- ===== S: Second Wind (saved item, milestone-earned; 2026-12-15) =====
+do
+	local store = newStore()
+	local b = newServer("S1b", store, "battle")
+	local pl = P(); b.join(pl); advance(1)
+	local p, Pr = b.p(pl), b.Profile
+	local ok1 = Pr.grant(pl.UserId, "s1", 1, true, WIN)
+	check("S1", ok1 and p.items.secondWind == 1, `first win: granted {ok1}, Second Wind {p.items.secondWind}`)
+	Pr.grant(pl.UserId, "s2", 1, true, WIN)
+	check("S2", p.items.secondWind == 1, `second win (milestone already paid): {p.items.secondWind}`)
+	local fl = table.clone(WIN); fl.flawless = true
+	Pr.grant(pl.UserId, "s3", 1, true, fl)
+	Pr.grant(pl.UserId, "s4", 1, true, fl)
+	check("S3", p.items.secondWind == 2, `first flawless pays once: {p.items.secondWind}`)
+	local u1 = Pr.item(pl.UserId, "secondWind", -1, "used", "swUse:m1")
+	local u2 = Pr.item(pl.UserId, "secondWind", -1, "used", "swUse:m1")
+	check("S4", u1 and not u2 and p.items.secondWind == 1, `use twice with one txId: {u1}/{u2}, left {p.items.secondWind}`)
+	p.items.secondWind = 3
+	local capOk = Pr.item(pl.UserId, "secondWind", 1, "milestone test", "sw:test")
+	local neg = Pr.item(pl.UserId, "secondWind", -5, "bad", "x1")
+	local bad = Pr.item(pl.UserId, "gold", 1, "bad", "x2")
+	check("S5", not capOk and not neg and not bad and p.items.secondWind == 3, `cap 3 held {p.items.secondWind}, over-spend {neg}, other id {bad}`)
+	-- every 20th win pays (wins counted across paid wins); spread over hours so the hourly cap is not hit
+	p.items.secondWind, p.wins = 0, 19
+	advance(3700)
+	Pr.grant(pl.UserId, "s20", 1, true, WIN)
+	check("S6", p.items.secondWind == 1 and p.milestones.wins20 == true, `20th win: Second Wind {p.items.secondWind}`)
+	b.crash()
+end
 
 -- ===== G: Kingdom gear (Blacksmith / Stable sidegrades; not economy, but must not be unlockable without the building) =====
 do

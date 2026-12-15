@@ -1,4 +1,4 @@
-<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX00000035"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX00000036"><Properties><string name="Name">Lighting</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX0000003C"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX0000003B"><Properties><string name="Name">V1</string></Properties><Item class="ModuleScript" referent="RBX00000037"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX00000036"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX00000037"><Properties><string name="Name">Lighting</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX0000003D"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX0000003C"><Properties><string name="Name">V1</string></Properties><Item class="ModuleScript" referent="RBX00000038"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- ALL tuning lives here (server-side authority; clients read for presentation only).
 -- Every number is class 3 "provisional prototype tuning" unless noted. Core count 10 is OWNER-SET (provisional).
 local V = Vector3.new
@@ -41,9 +41,20 @@ C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 
 C.ENEMIES = {
 	Grunt  = { lore = "Mistling", hp = 100,  speed = 10, armour = 0, bounty = 8, dps = 10,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
 	Runner = { lore = "Skitter", hp = 55,   speed = 17, armour = 0, bounty = 6, dps = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
-	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120),
+		crack = { atHp = 0.5, armour = 2 } }, -- DECIDED (owner 2026-12-15, ART-61): plates crack at 50% HP, armour 4 -> 2 (server decides)
 	SiegeWarden = { lore = "Old Cragmaw", hp = 4000, speed = 6, armour = 6, bounty = 250, dps = 60, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
 }
+
+--- Current base armour of an enemy (before Wave Dare armour). Plate crack (ART-61): once HP first drops to atHp of max, armour
+--- drops for good. `cracked` is the enemy's own flag (set by the server the moment it happens), so a heal could never re-armour it.
+function C.armourOf(def, cracked: boolean?): number
+	if cracked and def.crack then return def.crack.armour end
+	return def.armour
+end
+function C.shouldCrack(def, hp: number, maxHp: number): boolean
+	return def.crack ~= nil and maxHp > 0 and hp > 0 and hp / maxHp <= def.crack.atHp
+end
 
 -- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
 C.WAVES = {
@@ -58,6 +69,31 @@ C.WAVES = {
 	{ { "Brute", 6, 2.2 }, { "Runner", 12, 0.6 }, { "Grunt", 14, 0.8 } },
 	{ { "SiegeWarden", 1, 2.0 }, { "Brute", 4, 2.5 }, { "Grunt", 16, 0.8 } },
 }
+
+-- Authored wave sheet for waves 1-5 (plan/DES-20-WAVES-1-5.md, waves-1-5.json): exact spawn times, a live-enemy cap, authored bursts,
+-- own prep times. The Director never touches these waves. ON (design decision 2026-12-15, V1-DESIGN-DECISIONS.md D1): the sheet was
+-- written against master HP 60/40/200; we keep Config HP (owner found Normal easy). Waves 6+ use C.WAVES. enabled=false = old waves 1-5.
+C.WAVE_SHEET = { enabled = true, firstPrepSeconds = 30, prepSeconds = { [2] = 20, [3] = 20, [4] = 20, [5] = 35 }, waves = {
+	[1] = { cap = 4, burstAt = nil, spawns = { { 0, "Grunt" }, { 2.0, "Grunt" }, { 4.0, "Grunt" }, { 6.0, "Grunt" }, { 11.0, "Grunt" }, { 13.0, "Grunt" }, { 15.0, "Grunt" }, { 20.0, "Grunt" }, { 22.0, "Grunt" }, { 24.0, "Grunt" } } },
+	[2] = { cap = 6, burstAt = 27.6, spawns = { { 0, "Grunt" }, { 1.8, "Grunt" }, { 3.6, "Grunt" }, { 5.4, "Grunt" }, { 10.4, "Grunt" }, { 12.2, "Grunt" }, { 14.0, "Grunt" }, { 19.0, "Grunt" }, { 20.8, "Grunt" }, { 22.6, "Grunt" }, { 27.6, "Grunt" }, { 28.1, "Grunt" }, { 28.6, "Grunt" } } },
+	[3] = { cap = 8, burstAt = 30.8, spawns = { { 0, "Grunt" }, { 1.6, "Grunt" }, { 3.2, "Grunt" }, { 4.8, "Grunt" }, { 8.8, "Runner" }, { 12.8, "Grunt" }, { 14.3, "Grunt" }, { 15.8, "Grunt" }, { 17.3, "Grunt" }, { 22.3, "Grunt" }, { 23.8, "Grunt" }, { 25.3, "Grunt" }, { 26.8, "Grunt" }, { 30.8, "Runner" }, { 31.1, "Runner" }, { 31.4, "Runner" }, { 31.7, "Runner" }, { 32.0, "Runner" } } },
+	[4] = { cap = 10, burstAt = nil, spawns = { { 0, "Brute" }, { 5.0, "Brute" }, { 13.0, "Brute" }, { 18.0, "Brute" } } },
+	[5] = { cap = 12, burstAt = 28.4, spawns = { { 0, "Brute" }, { 5, "Grunt" }, { 6.4, "Grunt" }, { 7.8, "Grunt" }, { 9.2, "Grunt" }, { 14.2, "Brute" }, { 19.2, "Grunt" }, { 20.6, "Grunt" }, { 22.0, "Grunt" }, { 23.4, "Grunt" }, { 28.4, "Runner" }, { 28.7, "Runner" }, { 29.0, "Runner" }, { 29.3, "Runner" }, { 29.6, "Runner" }, { 29.9, "Runner" }, { 30.2, "Runner" } } },
+} }
+
+--- The authored sheet entry for a wave, or nil (sheet off, or a wave it does not cover).
+function C.sheetWave(n: number)
+	return if C.WAVE_SHEET.enabled then C.WAVE_SHEET.waves[n] else nil
+end
+--- Preparation seconds before wave n (sheet times when the sheet is on).
+function C.prepSeconds(n: number): number
+	local SH = C.WAVE_SHEET
+	if SH.enabled then
+		if n == 1 then return SH.firstPrepSeconds end
+		if SH.prepSeconds[n] then return SH.prepSeconds[n] end
+	end
+	return C.MATCH.prepSeconds
+end
 
 -- Endless extension (waves 11-100): counts grow 3.5%/wave, gaps tighten, enemy HP x1.09 per wave (compounding), a Siege Warden every 10th wave
 -- (a second one from wave 40, a third from 70). Provisional "as hard as it goes" design; nothing here is balanced.
@@ -93,6 +129,20 @@ end
 function C.waveHp(n) return if n <= 10 then 1 else 1.09 ^ (n - 10) end
 
 C.TARGETING = { "First", "Last", "Strongest", "Weakest", "Closest" }
+
+-- First design pass (ART-60..64, plan/ART-60-FIRST-PASS-SPECS.md). PROVISIONAL presentation rules; gameplay is unchanged except the
+-- 3 s burst pause below.
+-- Burst warning (ART-60): a group whose spawn gap is <= maxGap and count >= minCount is a "burst". The server warns warnSeconds before
+-- its first spawn and holds that spawn until the warning has run its full time (DES-21: L = 3 s). Timing is server time only.
+C.BURST = { enabled = true, warnSeconds = 3, maxGap = 0.75, minCount = 5, sheetWindow = 3.5 } -- sheetWindow: authored burst = spawns within 3.5 s of burstAt
+-- Shellback intro (ART-61): name card shown in a player's first `cards` matches that contain a Shellback (profile counter), then audio only.
+C.INTRO = { enabled = true, enemy = "Brute", cards = 3, text = "SHELLBACK: armoured. Heavy hits crack it." }
+-- Armoured hit numbers (ART-61): grey when armour cut the hit, white when the hit did > 2x what armour removed. One number per enemy per minGap.
+C.HITNUM = { enabled = true, minGap = 0.25 }
+-- Last stand (ART-64): client-only glow when cores <= this during a wave. Art only, no stat.
+C.LAST_STAND = { enabled = true, cores = 2 }
+-- Rematch (ART-63): non-hosts can mark ready; the match restarts when the host taps Play again or everyone is ready.
+C.REMATCH = { allReady = true }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
 C.TOWERS = {
@@ -264,7 +314,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.4 handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.0 wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -322,7 +372,23 @@ C.SFX = {
 	reward = { id = "rbxasset://sounds/volume_slider.ogg", vol = 0.8, pitch = 2.0, gap = 0.1 },
 	alarm = { id = "rbxasset://sounds/action_jump_land.mp3", vol = 1.0, pitch = 0.5, gap = 0.5 },
 	boom = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 0.7, gap = 0.3 },
+	-- ART-60/61 placeholders (real horn / plate clangs need uploads): burst horn, Shellback cue (2 clangs), plate crack
+	horn = { id = "rbxasset://sounds/action_get_up.mp3", vol = 1.0, pitch = 0.75, gap = 1.0 },
+	clang = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.5, pitch = 2.4, gap = 0.2 },
+	clang2 = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 2.0, gap = 0.2 },
+	crack = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.6, pitch = 2.8, gap = 0.15 },
 }
+-- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
+-- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
+C.UI = { reduceEffects = false }
+-- Client effect budget (handover rule: gameplay identical everywhere, only client cost drops). Per second, per client. Over budget,
+-- cosmetic effects are skipped (beams, hit numbers, bursts); toasts, warnings and kill cash pops are never dropped.
+C.FX_BUDGET = { beams = 40, hitNums = 12, bursts = 10 }
+-- Second Wind (plan/15 section 7, owner idea, DECIDED to exist; numbers PROVISIONAL): an ultra-rare saved item. Armed in the LOBBY by a
+-- holder (never offered after a defeat or mid-match); if the team runs out of cores on a BOSS wave, it is used once: the match goes on
+-- with `restoreCores`. One per team per match. Earned only by milestones (no random drops, no timers); not for sale in V1.
+-- Earn: first win at each difficulty, first flawless win (all cores), then every `everyWins` wins (~1 per 15-25 matches at 80% wins).
+C.SECOND_WIND = { enabled = true, cap = 3, restoreCores = 3, everyWins = 20 }
 function C.valorLevel(v: number): number
 	local lv = 1
 	for i, need in C.FUN.valor.levels do if v >= need then lv = i end end
@@ -371,7 +437,7 @@ C.PERKS = {
 }
 
 return C
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000038"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000039"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local NAMES = { "Request", "State", "Fx" }
@@ -392,7 +458,7 @@ function Net.get()
 	return { Request = folder:WaitForChild("Request"), State = folder:WaitForChild("State"), Fx = folder:WaitForChild("Fx") }
 end
 return Net
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000039"><Properties><string name="Name">Placement</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000003A"><Properties><string name="Name">Placement</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Used by the client (preview colour) and the server (authority). Server result always wins.
 local Config = require(script.Parent.Config)
 local Route = require(script.Parent.Route)
@@ -439,7 +505,7 @@ function Placement.blocked(a: Vector3, b: Vector3): boolean
 end
 
 return Placement
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000003A"><Properties><string name="Name">Route</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000003B"><Properties><string name="Name">Route</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(script.Parent.Config)
 local pts = Config.ROUTE
 local cum = { 0 }
@@ -470,7 +536,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000003D"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000031"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000029"><Properties><string name="Name">ProfileService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000003E"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000032"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX0000002A"><Properties><string name="Name">ProfileService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Player profile (§ persistence): one DataStore key per player, session-locked via UpdateAsync, idempotent rewards
 -- keyed by matchId, retry with backoff. Studio without API access: falls back to an in-memory profile (never errors).
 local Players = game:GetService("Players")
@@ -492,7 +558,9 @@ local function default()
 	for _, r in Config.RESOURCES do res[r] = 0 end
 	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, bestEndlessWave = 0, recentMatchIds = {}, txIds = {}, ledger = {}, treasury = { claims = 0, lastDay = -1, history = {} },
 		kingdom = { buildings = {}, lastSettle = 0, frac = {} }, daily = { day = -1, matches = 0 }, stats = { firstSeen = 0, lastSeen = 0, sessions = 0, days = 0 }, paidAt = {}, flags = {}, frozen = false, lock = nil,
-		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default } } -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default }, -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		seen = {}, intro = {}, -- enemies met (preview NEW tag) and intro cards shown (ART-61/62); not economy fields
+		items = { secondWind = 0 }, milestones = {} } -- saved items (Second Wind) change only through Profile.item
 end
 
 local function retry(fn)
@@ -535,7 +603,18 @@ function Profile.load(player: Player)
 	for _, r in Config.RESOURCES do if got.resources[r] == nil then got.resources[r] = 0 end end
 	-- Town Hall tiers: every town starts with a free Town Hall (old saves at 0 are lifted; never lowered)
 	if (got.kingdom.buildings.TownHall or 0) < Config.TOWNHALL_START then got.kingdom.buildings.TownHall = Config.TOWNHALL_START end
+	if type(got.items) ~= "table" then got.items = { secondWind = 0 } end
+	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
+	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
+	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
+	local here = false
+	for _, pl in Players:GetPlayers() do if pl == player then here = true end end
+	if not here then
+		Profile.release(player)
+		return nil
+	end
 	return got
 end
 
@@ -569,6 +648,45 @@ function Profile.apply(userId: number, delta: { [string]: number }, reason: stri
 	return true, nil
 end
 
+--- The single door for saved items (Second Wind). Idempotent by txId, clamped to [0, cap], journaled like resources.
+--- Returns ok, reason. Mirrors the count to the player's "SecondWind" attribute (display only).
+function Profile.item(userId: number, id: string, delta: number, reason: string, txId: string?): (boolean, string?)
+	local p = Profile.loaded[userId]
+	if not p then return false, "No profile" end
+	if id ~= "secondWind" or type(delta) ~= "number" or delta ~= delta or delta % 1 ~= 0 then return false, "Bad item" end
+	if txId and table.find(p.txIds, txId) then return false, "Duplicate transaction" end
+	local have = p.items[id] or 0
+	if have + delta < 0 then return false, "None left" end
+	local new = math.min(have + delta, Config.SECOND_WIND.cap)
+	if new == have then return false, "At cap" end
+	p.items[id] = new
+	if txId then
+		table.insert(p.txIds, txId)
+		if #p.txIds > 200 then table.remove(p.txIds, 1) end
+	end
+	table.insert(p.ledger, { t = os.time(), reason = reason, tx = txId, item = id, n = new - have })
+	if #p.ledger > 100 then table.remove(p.ledger, 1) end
+	for _, pl in Players:GetPlayers() do
+		if pl.UserId == userId then pcall(function() pl:SetAttribute("SecondWind", new) end) end
+	end
+	return true, nil
+end
+
+--- Milestone check after a paid win (Second Wind earn rules). Returns the list of milestone names that paid out.
+local function milestones(userId: number, p, info): { string }
+	local SW, out = Config.SECOND_WIND, {}
+	if not SW.enabled then return out end
+	local function try(key)
+		if p.milestones[key] then return end
+		if Profile.item(userId, "secondWind", 1, "milestone " .. key, "sw:" .. key) then table.insert(out, key) end
+		p.milestones[key] = true -- even at cap: a milestone pays once, ever
+	end
+	try("firstWin_" .. tostring(info.difficulty or Config.MATCH_DIFFICULTY))
+	if info.flawless then try("firstFlawless") end
+	if SW.everyWins > 0 and p.wins % SW.everyWins == 0 then try("wins" .. p.wins) end
+	return out
+end
+
 --- Exact undo of one applied tx (used when the save that should persist it fails). Removes exactly what was APPLIED
 --- (after hard-cap clamping), drops its ledger entry and txId so a retry works. No new txId, so repeated failures stay exact.
 function Profile.undo(userId: number, txId: string): boolean
@@ -577,7 +695,8 @@ function Profile.undo(userId: number, txId: string): boolean
 	for i = #p.ledger, 1, -1 do
 		local e = p.ledger[i]
 		if e.tx == txId then
-			for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end
+			if e.d then for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end end
+			if e.item then p.items[e.item] = math.max(0, (p.items[e.item] or 0) - e.n) end
 			table.remove(p.ledger, i)
 			local ti = table.find(p.txIds, txId)
 			if ti then table.remove(p.txIds, ti) end
@@ -635,12 +754,17 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
-	if won then p.wins += 1 end
+	local earned = {}
+	if won then
+		p.wins += 1
+		p.milestones = p.milestones or {}
+		earned = milestones(userId, p, info or {})
+	end
 	if info and info.mode == "Endless" then p.bestEndlessWave = math.max(p.bestEndlessWave or 0, info.wavesCleared or 0) end
 	table.insert(p.recentMatchIds, matchId)
 	if #p.recentMatchIds > 100 then table.remove(p.recentMatchIds, 1) end
 	task.spawn(Profile.saveId, userId) -- persist now: a server crash after paying must not lose the reward
-	return true
+	return true, nil, earned
 end
 
 --- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).
@@ -681,7 +805,15 @@ function Profile.init(manualRelease: boolean?)
 	Players.PlayerAdded:Connect(function(pl) task.spawn(Profile.load, pl) end)
 	for _, pl in Players:GetPlayers() do task.spawn(Profile.load, pl) end
 	if not manualRelease then Players.PlayerRemoving:Connect(Profile.release) end -- Kingdom releases itself after settling
-	game:BindToClose(function() for _, pl in Players:GetPlayers() do Profile.release(pl) end end)
+	game:BindToClose(function() -- release everyone in parallel: shutdown gives ~30 s, and each release may retry with backoff
+		local left = 0
+		for _, pl in Players:GetPlayers() do
+			left += 1
+			task.spawn(function() pcall(Profile.release, pl); left -= 1 end)
+		end
+		local waited = 0
+		while left > 0 and waited < 25 do task.wait(0.5); waited += 0.5 end
+	end)
 	task.spawn(function() -- heartbeat: autosave, which also rewrites the lock time IN THE STORE so other servers see this one is alive
 		while true do
 			task.wait(HEARTBEAT)
@@ -690,7 +822,7 @@ function Profile.init(manualRelease: boolean?)
 	end)
 end
 return Profile
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002A"><Properties><string name="Name">Analytics</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002B"><Properties><string name="Name">Analytics</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Player-level analytics (retention handout 13.2), used by BOTH places. Match data stays in Telemetry.
 -- Prints short lines the collector reads: [V1Session] once per join (return cohort: day N since first seen, gap since last),
 -- [V1Event] for town actions (build, offline collection, daily spin) and client-reported device info.
@@ -739,7 +871,7 @@ end
 function A.init(place: string)
 	A.place = place
 	local function onJoin(pl: Player)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end
 		local p = Profile.loaded[pl.UserId]
 		if p then A.session(pl, p) end
 	end
@@ -748,7 +880,7 @@ function A.init(place: string)
 end
 
 return A
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002B"><Properties><string name="Name">KingdomService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002C"><Properties><string name="Name">KingdomService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Kingdom economy core (handout §5-6, 8): timestamp production, storage caps, building purchase/upgrade.
 -- Production = rate x effective elapsed time. Offline accrual capped at 8 h. Full storage stops production (no hidden overflow).
 -- No decay, no upkeep, no mandatory collection, no premium multipliers. All numbers in Config (provisional).
@@ -871,7 +1003,7 @@ function K.init()
 		end
 	end)
 	Players.PlayerAdded:Connect(function(pl)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
 		local p = Profile.loaded[pl.UserId]
 		local last = if p then p.kingdom.lastSettle else 0
 		local added = K.settle(pl) -- offline collection (handout 13.2 idle_reward_collected)
@@ -886,7 +1018,7 @@ function K.init()
 	end)
 end
 return K
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002C"><Properties><string name="Name">TreasuryService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002D"><Properties><string name="Name">TreasuryService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Royal Treasury: server-authoritative daily claim. Client time is never used. Kingdom place only (enforced by caller).
 local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS.V1.Config)
@@ -941,7 +1073,7 @@ function Treasury.claim(player: Player): (boolean, string?, number?)
 	return true, nil, idx
 end
 return Treasury
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002D"><Properties><string name="Name">HandoffService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002E"><Properties><string name="Name">HandoffService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Kingdom <-> Battle handoff (used by both places). Disabled until Config.PLACES ids are set and enabled = true.
 -- Security model (Roblox docs: TeleportData is sent through the client, unencrypted, and is sometimes nil on arrival):
 --   * The reserved server itself is the gate: only our server code holds its access code.
@@ -1166,7 +1298,7 @@ end
 Players.PlayerRemoving:Connect(function(p) Handoff.teleporting[p.UserId] = nil; tries[p.UserId] = nil end)
 
 return Handoff
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002E"><Properties><string name="Name">DebugLog</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002F"><Properties><string name="Name">DebugLog</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Studio-only: mirrors server errors/warnings into a StringValue so the in-game overlay can show them (Output is not always visible).
 local LogService = game:GetService("LogService")
 local RunService = game:GetService("RunService")
@@ -1188,7 +1320,7 @@ function Debug.init()
 	end)
 end
 return Debug
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000002F"><Properties><string name="Name">AlphaService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000030"><Properties><string name="Name">AlphaService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Closed alpha support: optional allowlist, in-game feedback capture (printed + saved best-effort), build stamp lives in Config.ALPHA.
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
@@ -1235,7 +1367,7 @@ function Alpha.init()
 end
 
 return Alpha
-]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000030"><Properties><string name="Name">KingdomMain</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000031"><Properties><string name="Name">KingdomMain</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Kingdom place entry (persistent town). Server authority: profile, production, building, daily claim, battle handoff.
 -- Ground first, so players never fall even if a later require fails (the red debug overlay shows the error).
 -- Ground + spawn only; building visuals are drawn per player on the client (each kingdom differs).
@@ -1326,7 +1458,7 @@ end
 Handoff.onFailed = function(p, msg) push(p, msg) end
 
 local last = {}
-request.OnServerEvent:Connect(function(p, d)
+local function handle(p, d)
 	if type(d) ~= "table" or type(d.type) ~= "string" then return end
 	local now = os.clock()
 	if now - (last[p] or 0) < 0.15 then return end -- rate limit
@@ -1385,6 +1517,13 @@ request.OnServerEvent:Connect(function(p, d)
 		Kingdom.settle(p)
 		push(p)
 	end
+end
+request.OnServerEvent:Connect(function(p, d) -- every request runs guarded: one bad request never breaks the town for others
+	local ok, err = xpcall(handle, debug.traceback, p, d)
+	if not ok then
+		warn("[V1] kingdom request failed: " .. tostring(err))
+		push(p, if game:GetService("RunService"):IsStudio() then "SERVER ERROR: " .. string.sub(tostring(err), 1, 160) else "Something went wrong. Please try again.")
+	end
 end)
 Players.PlayerRemoving:Connect(function(p)
 	last[p] = nil; deviceSeen[p.UserId] = nil; rejoinOk[p.UserId] = nil
@@ -1413,7 +1552,7 @@ task.spawn(function()
 		for _, p in Players:GetPlayers() do push(p) end
 	end
 end)
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000003F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000003E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000034"><Properties><string name="Name">V1Client</string></Properties><Item class="LocalScript" referent="RBX00000032"><Properties><string name="Name">KingdomMain</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000040"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000003F"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000035"><Properties><string name="Name">V1Client</string></Properties><Item class="LocalScript" referent="RBX00000033"><Properties><string name="Name">KingdomMain</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Kingdom client: main menu, resource bar, building panel, daily reward, town visuals (drawn from this player's own data).
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -1608,7 +1747,7 @@ local function renderGear(st)
 	end
 	gearOpen.Text = "Gear"
 end
-local menuBtn
+local _menuBtn
 local toast = label(gui, "", UDim2.fromOffset(420, 36), UDim2.new(0.5, 0, 1, -110), 16)
 toast.AnchorPoint, toast.Visible = Vector2.new(0.5, 0), false
 local toastStamp = 0
@@ -1645,7 +1784,7 @@ menuButton("Daily Spin", 0.62, function() wheelFrame.Visible = true end, Color3.
 local sub = label(menu, "Co-op: open My Kingdom, tap Party, and friends in this town can join", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
 sub.AnchorPoint, sub.BackgroundTransparency, sub.ZIndex, sub.TextColor3 = Vector2.new(0.5, 0), 1, 11, Color3.fromRGB(170, 180, 200)
 
-menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)
+_menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)
 
 -- ===== Town visuals (client-only parts, per player) =====
 local town = Instance.new("Folder")
@@ -1735,7 +1874,7 @@ task.delay(2, function() -- device report (analytics only; server sanitises); de
 	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.zero
 	send({ type = "device", dev = { touch = UIS.TouchEnabled, kb = UIS.KeyboardEnabled, pad = UIS.GamepadEnabled, vr = UIS.VREnabled, w = vp.X, h = vp.Y } })
 end)
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000033"><Properties><string name="Name">DebugOverlay</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000034"><Properties><string name="Name">DebugOverlay</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Studio-only error overlay (server + client errors). Hidden outside Studio.
 local LogService = game:GetService("LogService")
 local RunService = game:GetService("RunService")

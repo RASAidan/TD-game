@@ -121,7 +121,7 @@ function K.init()
 		end
 	end)
 	Players.PlayerAdded:Connect(function(pl)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
 		local p = Profile.loaded[pl.UserId]
 		local last = if p then p.kingdom.lastSettle else 0
 		local added = K.settle(pl) -- offline collection (handout 13.2 idle_reward_collected)

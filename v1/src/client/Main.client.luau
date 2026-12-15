@@ -14,6 +14,7 @@ local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
 local HeroControls = require(script.Parent:WaitForChild("HeroControls"))
 local Juice = require(script.Parent:WaitForChild("Juice"))
+local Signals = require(script.Parent:WaitForChild("Signals"))
 require(script.Parent:WaitForChild("DebugOverlay")).start()
 -- Declutter: the default chat window and backpack overlap the match HUD.
 pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false) end)
@@ -58,6 +59,13 @@ hud = Hud.new({
 		local p = hud.last and hud.last.phase
 		send({ type = if p == "Lobby" then "start" elseif p == "Preparation" then "nextWave" else "restart" })
 	end,
+	onAgain = function() -- ART-63: host = one-tap new match; others = toggle "Ready for rematch"
+		local st = hud.last
+		if st and st.hostId == player.UserId then send({ type = "restart" })
+		else hud.readySent = not hud.readySent; send({ type = "ready" }) end
+	end,
+	onLobby = function() send({ type = "restart", lobby = true }) end,
+	onSecondWind = function() send({ type = "secondWind" }) end,
 	onMode = function()
 		local cur = hud.last and hud.last.mode or Config.DEFAULT_MODE
 		local i = table.find(Config.MODE_ORDER, cur) or 1
@@ -85,7 +93,11 @@ ContextActionService:BindAction("V1Overdrive", function(_, st)
 	return Enum.ContextActionResult.Pass
 end, false, Enum.KeyCode.Q)
 local onHeroFx = HeroControls.start(send)
-remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
+Signals.start(hud, Juice)
+remotes.State.OnClientEvent:Connect(function(st)
+	hud:setState(st)
+	Signals.lastStand(Config.LAST_STAND.enabled and st.phase == "WaveActive" and st.cores <= Config.LAST_STAND.cores)
+end)
 
 ContextActionService:BindAction("V1ToggleCamera", function(_, state)
 	if state == Enum.UserInputState.Begin then CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end
@@ -209,10 +221,15 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then
 		hud:toast(a)
 		local low = string.lower(a)
+		if string.find(low, "stolen") then hud:banner(string.upper(a), 1, 3, { bg = Color3.fromRGB(150, 40, 40) }) end -- priority 1
 		if string.find(low, "stolen") or string.find(low, "core lost") or string.find(low, "boss wave") or string.find(low, "siege breaker") then Juice.sfx("alarm")
 		elseif string.find(low, "cleared") or string.find(low, "gilded") or string.find(low, "recovered") or string.find(low, "early call") or string.find(low, "dare accepted") then Juice.sfx("reward") end
 		return
 	end
+	if kind == "burstWarn" then Signals.burst(a, b); return end -- a = spawn point, b = { enemy, lore, count, spawnAt }
+	if kind == "intro" then Signals.intro(a, b); return end -- a = enemy id, b = name card text or nil
+	if kind == "hit" then Signals.hit(a, b, color); return end -- a = pos, b = damage, color = true when armour cut it
+	if kind == "crack" then Signals.crack(a); return end
 	if kind == "combo" then hud:combo(a, b); Juice.sfx("reward"); return end -- a = combo count, b = cash bonus
 	if kind == "pop" then -- kill: a = position, b = text, color = tint, radius = burst size
 		Juice.sfx(if string.sub(b, 1, 1) == "+" then "kill" elseif b == "SHATTER" then "frost" else "reward")
@@ -235,6 +252,7 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 		return
 	end
 	if kind ~= "shot" then return end
+	if not Juice.allow("beams") then return end -- phone budget: drop cosmetic beams, never gameplay
 	if radius and radius > 0 then Juice.sfx("blast")
 	elseif color == Config.TOWERS.frost_deep.beam or color == Config.TOWERS.frost_mark.beam then Juice.sfx("frost") end
 	local len = (b - a).Magnitude

@@ -89,7 +89,7 @@ end
 Handoff.onFailed = function(p, msg) push(p, msg) end
 
 local last = {}
-request.OnServerEvent:Connect(function(p, d)
+local function handle(p, d)
 	if type(d) ~= "table" or type(d.type) ~= "string" then return end
 	local now = os.clock()
 	if now - (last[p] or 0) < 0.15 then return end -- rate limit
@@ -147,6 +147,13 @@ request.OnServerEvent:Connect(function(p, d)
 	elseif d.type == "sync" then
 		Kingdom.settle(p)
 		push(p)
+	end
+end
+request.OnServerEvent:Connect(function(p, d) -- every request runs guarded: one bad request never breaks the town for others
+	local ok, err = xpcall(handle, debug.traceback, p, d)
+	if not ok then
+		warn("[V1] kingdom request failed: " .. tostring(err))
+		push(p, if game:GetService("RunService"):IsStudio() then "SERVER ERROR: " .. string.sub(tostring(err), 1, 160) else "Something went wrong. Please try again.")
 	end
 end)
 Players.PlayerRemoving:Connect(function(p)

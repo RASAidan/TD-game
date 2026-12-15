@@ -5,6 +5,21 @@ local TweenService = game:GetService("TweenService")
 
 local Juice = {}
 
+--- Per-second token budget for cosmetic effects (Config.FX_BUDGET). Returns false when this kind is over budget right now.
+local buckets = {}
+function Juice.allow(kind: string): boolean
+	local cap = require(game:GetService("ReplicatedStorage").V1.Config).FX_BUDGET[kind]
+	if not cap then return true end
+	local now = os.clock()
+	local b = buckets[kind]
+	if not b then b = { tokens = cap, t = now }; buckets[kind] = b end
+	b.tokens = math.min(cap, b.tokens + (now - b.t) * cap)
+	b.t = now
+	if b.tokens < 1 then return false end
+	b.tokens -= 1
+	return true
+end
+
 local function makeBar(part: BasePart)
 	if part:FindFirstChild("HpBar") then return end
 	local boss = part.Size.Y >= 9
@@ -57,6 +72,7 @@ end
 
 --- Quick expanding ring where something died.
 function Juice.burst(pos: Vector3, color: Color3, size: number)
+	if not Juice.allow("bursts") then return end
 	local p = Instance.new("Part")
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
 	p.Shape, p.Material, p.Color, p.Transparency = Enum.PartType.Ball, Enum.Material.Neon, color, 0.2

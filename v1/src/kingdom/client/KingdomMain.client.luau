@@ -193,7 +193,7 @@ local function renderGear(st)
 	end
 	gearOpen.Text = "Gear"
 end
-local menuBtn
+local _menuBtn
 local toast = label(gui, "", UDim2.fromOffset(420, 36), UDim2.new(0.5, 0, 1, -110), 16)
 toast.AnchorPoint, toast.Visible = Vector2.new(0.5, 0), false
 local toastStamp = 0
@@ -230,7 +230,7 @@ menuButton("Daily Spin", 0.62, function() wheelFrame.Visible = true end, Color3.
 local sub = label(menu, "Co-op: open My Kingdom, tap Party, and friends in this town can join", UDim2.fromOffset(420, 24), UDim2.new(0.5, 0, 0.74, 0), 13)
 sub.AnchorPoint, sub.BackgroundTransparency, sub.ZIndex, sub.TextColor3 = Vector2.new(0.5, 0), 1, 11, Color3.fromRGB(170, 180, 200)
 
-menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)
+_menuBtn = button(gui, "Menu", UDim2.fromOffset(90, 36), UDim2.new(0, 12, 0, 56), function() menu.Visible = true end)
 
 -- ===== Town visuals (client-only parts, per player) =====
 local town = Instance.new("Folder")

@@ -17,7 +17,7 @@ require(script.Parent.Analytics).init("battle")
 
 local remotes = Net.get()
 local world = Arena.build()
-EnemyService.init(world.Enemies)
+EnemyService.init(world.Enemies, remotes.Fx)
 TowerService.init(world.Towers, remotes.Fx)
 Hero.init(remotes)
 NPC.init(remotes)
@@ -34,7 +34,8 @@ remotes.Request.OnServerEvent:Connect(function(player, payload)
 	local ok, err = xpcall(Match.request, debug.traceback, player, payload)
 	if not ok then
 		warn("[V1] request failed: " .. tostring(err))
-		if game:GetService("RunService"):IsStudio() then remotes.Fx:FireClient(player, "toast", "SERVER ERROR: " .. string.sub(tostring(err), 1, 160)) end
+		if game:GetService("RunService"):IsStudio() then remotes.Fx:FireClient(player, "toast", "SERVER ERROR: " .. string.sub(tostring(err), 1, 160))
+		else remotes.Fx:FireClient(player, "toast", "Something went wrong. Please try again.") end -- live: never show internals
 	end
 end)
 Players.PlayerRemoving:Connect(function(p) last[p] = nil end)

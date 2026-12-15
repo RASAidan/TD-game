@@ -145,6 +145,7 @@ end
 
 local function find(id)
 	for i, t in TowerService.towers do if t.id == id then return t, i end end
+	return nil, nil
 end
 
 function TowerService.upgrade(userId: number, id: number, spend, perkId)
@@ -256,7 +257,7 @@ local function fire(t, target, now)
 		hit(t, target, dmg)
 		local exec = pget(t, "execute")
 		if exec and not target.dead and not target.def.boss and target.hp / target.maxHp < exec then
-			hit(t, target, target.hp + target.def.armour + (target.armourAdd or 0) + 1)
+			hit(t, target, target.hp + EnemyService.armour(target) + 1)
 		end
 		local pierce, pp = pget(t, "pierce")
 		if pierce then

@@ -87,13 +87,19 @@ local function run(polName, seed, players, mode, cashScale)
 	local rallyNext = C.NPC.rally.interval
 	local function dmgE(e, amt, armourFree)
 		if e.mark > 0 then amt *= 1 + math.max(e.markB or 0, 0) end
-		e.hp -= if armourFree then amt else math.max(1, amt - e.def.armour)
+		e.hp -= if armourFree then amt else math.max(1, amt - C.armourOf(e.def, e.cracked))
+		if not e.cracked and C.shouldCrack(e.def, e.hp, e.maxHp) then e.cracked = true end -- plate crack, as EnemyService.damage
 	end
 	for w = 1, C.MATCH.simWaves or C.MATCH.waves do
 		spend()
 		local q, tt = {}, 0
-		for _, g in C.WAVES[w] do
-			for _ = 1, g[2] do tt += g[3]; table.insert(q, { t = tt, type = g[1] }) end
+		local SH = (OPT.sheet == 1 or C.WAVE_SHEET.enabled) and C.WAVE_SHEET.waves[w] -- authored sheet (live cap not modelled)
+		if SH then
+			for _, e in SH.spawns do table.insert(q, { t = 1 + e[1], type = e[2] }) end
+		else
+			for _, g in C.WAVES[w] do
+				for _ = 1, g[2] do tt += g[3]; table.insert(q, { t = tt, type = g[1] }) end
+			end
 		end
 		table.sort(q, function(a, b) return a.t < b.t end)
 		local en, t, qi, leaked, clearT, maxAlive, maxProg = {}, 0, 1, 0, 0, 0, 0

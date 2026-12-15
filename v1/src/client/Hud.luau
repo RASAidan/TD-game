@@ -33,6 +33,7 @@ end
 function Hud.new(cb)
 	local g = Instance.new("ScreenGui")
 	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "MatchHudGui", false, true, 1
+	pcall(function() g.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets end) -- keep clear of phone notches (ART-60 Q3)
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local self = { gui = g, last = nil, selected = nil, buttons = {} }
 
@@ -85,13 +86,16 @@ function Hud.new(cb)
 	self.host.AnchorPoint = Vector2.new(1, 1)
 	self.mode = button(g, "Mode", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -138), function() if cb.onMode then cb.onMode() end end)
 	self.mode.AnchorPoint = Vector2.new(1, 1)
+	-- Second Wind (lobby only): holders bring the team's one revive to the match
+	self.swBtn = button(g, "Second Wind", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -188), function() if cb.onSecondWind then cb.onSecondWind() end end)
+	self.swBtn.AnchorPoint, self.swBtn.Visible = Vector2.new(1, 1), false
 	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138), function() cb.onSpeed() end)
 	self.speed.AnchorPoint = Vector2.new(1, 1)
 	-- Wave Dare (Preparation only): host taps to accept/decline; others see the offer
 	self.dare = button(g, "Dare", UDim2.fromOffset(300, 44), UDim2.new(1, -12, 1, -138), function() if cb.onDare then cb.onDare() end end)
 	self.dare.AnchorPoint, self.dare.Visible = Vector2.new(1, 1), false
 	self.dare.TextScaled, self.dare.TextSize, self.dare.TextWrapped = false, 14, true
-	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 40), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
+	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 44), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
 	self.cam.AnchorPoint = Vector2.new(1, 0)
 
 	local panel = Instance.new("Frame")
@@ -132,6 +136,46 @@ function Hud.new(cb)
 
 	self.toastL = label(g, "", UDim2.fromOffset(380, 36), UDim2.new(0.5, 0, 0, 116))
 	self.toastL.AnchorPoint, self.toastL.Visible = Vector2.new(0.5, 0), false
+	-- Top banner (ART-60 section 0): one at a time, priority 1 core stolen > 2 burst > 3 intro card; a lower one waits its turn
+	local bn = label(g, "", UDim2.fromOffset(460, 44), UDim2.new(0.5, 0, 0, 156))
+	bn.AnchorPoint, bn.Visible, bn.TextScaled = Vector2.new(0.5, 0), false, true
+	Instance.new("UITextSizeConstraint", bn).MaxTextSize = 26
+	self.bannerL = bn
+	-- Wave preview card (ART-62): chip on phones (expanded in Preparation), always-open column on tablets
+	local pv = Instance.new("TextButton")
+	pv.Size, pv.Position, pv.AnchorPoint, pv.BackgroundColor3, pv.AutoButtonColor = UDim2.fromOffset(280, 60), UDim2.new(1, -12, 0, 56), Vector2.new(1, 0), BG, false
+	pv.Text, pv.Visible = "", false
+	pv.Parent = g
+	corner(pv)
+	self.preview = pv
+	local pvt = Instance.new("TextLabel")
+	pvt.Size, pvt.Position, pvt.BackgroundTransparency, pvt.TextColor3, pvt.Font = UDim2.new(1, -12, 0, 26), UDim2.fromOffset(8, 4), 1, FG, Enum.Font.GothamBlack
+	pvt.TextScaled, pvt.TextXAlignment = true, Enum.TextXAlignment.Left
+	pvt.Parent = pv
+	self.previewTitle = pvt
+	self.previewRows = {}
+	for i = 1, 4 do
+		local row = Instance.new("Frame")
+		row.Size, row.Position, row.BackgroundTransparency = UDim2.new(1, -12, 0, 40), UDim2.fromOffset(6, 32 + (i - 1) * 44), 1
+		row.Parent = pv
+		local icon = Instance.new("Frame") -- placeholder head icon: the enemy's own colour (ART-15 silhouettes not made yet)
+		icon.Name, icon.Size, icon.Position = "Icon", UDim2.fromOffset(36, 36), UDim2.fromOffset(0, 2)
+		icon.Parent = row
+		corner(icon)
+		local tx = Instance.new("TextLabel")
+		tx.Name, tx.Size, tx.Position, tx.BackgroundTransparency, tx.TextColor3 = "Text", UDim2.new(1, -44, 1, 0), UDim2.fromOffset(44, 0), 1, FG
+		tx.Font, tx.TextScaled, tx.TextXAlignment, tx.RichText = Enum.Font.GothamBold, true, Enum.TextXAlignment.Left, true
+		Instance.new("UITextSizeConstraint", tx).MaxTextSize = 20
+		tx.Parent = row
+		self.previewRows[i] = row
+	end
+	self.previewOpenUntil = 0
+	pv.Activated:Connect(function() self.previewOpenUntil = if self.previewOpenUntil > os.clock() then 0 else os.clock() + 4; self:renderPreview() end)
+	-- Last stand (ART-64): gold outline on the cores pill that pulses every 2 s
+	local stroke = Instance.new("UIStroke")
+	stroke.Color, stroke.Thickness, stroke.Enabled = Color3.fromRGB(255, 214, 120), 3, false
+	stroke.Parent = self.cores
+	self.coresStroke = stroke
 	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
 		local logo = Instance.new("ImageLabel")
 		logo.Name, logo.Image, logo.BackgroundTransparency = "Logo", Config.ASSETS.logo, 1
@@ -156,25 +200,69 @@ function Hud.new(cb)
 	end
 	self.myVote = nil
 	local rp = Instance.new("TextLabel")
-	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(520, 320), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(600, 500), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.TextWrapped = true
 	rp.TextColor3, rp.TextSize, rp.Font, rp.RichText = FG, 16, Enum.Font.Gotham, true
 	rp.TextXAlignment, rp.TextYAlignment, rp.Visible = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false
 	rp.Parent = g
 	corner(rp)
-	Instance.new("UIPadding", rp).PaddingLeft = UDim.new(0, 14)
+	local pad = Instance.new("UIPadding", rp)
+	pad.PaddingLeft, pad.PaddingRight, pad.PaddingTop = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 92)
 	self.results = rp
+	-- Fit the results card on short phone screens (landscape ~375 pt tall): scale the whole card, never below 0.7
+	local rs = Instance.new("UIScale")
+	rs.Parent = rp
+	local function fit()
+		local h = g.AbsoluteSize.Y
+		rs.Scale = if h > 0 then math.clamp((h - 24) / 500, 0.7, 1) else 1
+	end
+	g:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	-- ART-63 layout: outcome title, then the Next goal strip (the most important line), stats, buttons in the thumb zone
+	local rt = Instance.new("TextLabel")
+	rt.Size, rt.Position, rt.BackgroundTransparency, rt.Font, rt.TextScaled = UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, -84), 1, Enum.Font.GothamBlack, true
+	rt.TextColor3 = FG
+	rt.Parent = rp
+	self.resTitle = rt
+	local gs = Instance.new("TextLabel")
+	gs.Size, gs.Position, gs.BackgroundColor3, gs.TextColor3 = UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, -40), Color3.fromRGB(255, 214, 120), Color3.fromRGB(40, 30, 10)
+	gs.Font, gs.TextScaled = Enum.Font.GothamBold, true
+	Instance.new("UITextSizeConstraint", gs).MaxTextSize = 22
+	gs.Parent = rp
+	corner(gs)
+	self.resGoal = gs
 	-- Warning when this player's progress cannot be saved (temporary profile). Hidden unless the server says so.
-	local us = label(g, "PROGRESS NOT SAVED: saving is unavailable right now. Rewards from this match will not be kept.", UDim2.fromOffset(300, 48), UDim2.new(0, 12, 0, 136))
+	local us = label(g, "PROGRESS NOT SAVED: saving is unavailable right now. Rewards from this match will not be kept.", UDim2.fromOffset(300, 48), UDim2.new(0, 12, 0, 146))
 	us.BackgroundColor3, us.BackgroundTransparency, us.TextWrapped, us.Visible = Color3.fromRGB(150, 40, 40), 0.1, true, false
 	self.unsavedL = us
 	-- Alpha: build stamp + feedback box
 	local stamp = label(g, Config.ALPHA.build, UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
 	stamp.TextScaled, stamp.TextSize, stamp.BackgroundTransparency, stamp.TextXAlignment = false, 10, 0.5, Enum.TextXAlignment.Left
 	stamp.TextTransparency = 0.2
-	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 32), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
+	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 44), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
 	fbBtn.TextScaled, fbBtn.TextSize = false, 15
+	-- Settings (accessibility, ART-60 section 0 / gap list 24): Reduce Effects and Vibration. Local player attributes, read by Signals.
+	local lp = Players.LocalPlayer
+	if lp:GetAttribute("ReduceEffects") == nil then lp:SetAttribute("ReduceEffects", Config.UI.reduceEffects) end
+	if lp:GetAttribute("Vibration") == nil then lp:SetAttribute("Vibration", true) end
+	local sp = Instance.new("Frame")
+	sp.Size, sp.Position, sp.BackgroundColor3, sp.Visible = UDim2.fromOffset(240, 112), UDim2.new(0, 128, 0, 146), BG, false
+	sp.Parent = g
+	corner(sp)
+	local function toggle(y, name, attr)
+		local b
+		b = button(sp, "", UDim2.new(1, -12, 0, 48), UDim2.fromOffset(6, y), function()
+			lp:SetAttribute(attr, not lp:GetAttribute(attr))
+			b.Text = `{name}: {if lp:GetAttribute(attr) then "ON" else "OFF"}`
+		end)
+		b.Text, b.TextScaled, b.TextSize = `{name}: {if lp:GetAttribute(attr) then "ON" else "OFF"}`, false, 16
+	end
+	toggle(6, "Reduce effects", "ReduceEffects")
+	toggle(58, "Vibration", "Vibration")
+	local setBtn = button(g, "Settings", UDim2.fromOffset(110, 44), UDim2.new(0, 128, 0, 96), function() sp.Visible = not sp.Visible end)
+	setBtn.TextScaled, setBtn.TextSize = false, 15
 	local fb = Instance.new("Frame")
-	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 134), BG, false
+	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 146), BG, false
 	fb.Parent = g
 	corner(fb)
 	self.fb = fb
@@ -187,8 +275,13 @@ function Hud.new(cb)
 	button(fb, "Send", UDim2.fromOffset(140, 40), UDim2.fromOffset(8, 100), function()
 		if box.Text ~= "" then cb.onFeedback(box.Text); box.Text = ""; fb.Visible = false end
 	end).TextScaled = false
-	self.leave = button(rp, "Back to Kingdom", UDim2.fromOffset(190, 40), UDim2.new(1, -204, 1, -50), function() cb.onLeave() end)
-	self.leave.Visible = Config.PLACES.enabled
+	-- Left: Kingdom (non-host, places live) or Lobby (host: change mode). Right: Play again (host) / Ready for rematch (others).
+	self.leave = button(rp, "Back to Kingdom", UDim2.fromOffset(180, 56), UDim2.new(0, 0, 1, -16), function()
+		if self.leaveIsLobby then cb.onLobby() else cb.onLeave() end
+	end)
+	self.leave.AnchorPoint = Vector2.new(0, 1)
+	self.again = button(rp, "Play again", UDim2.fromOffset(220, 64), UDim2.new(1, 0, 1, -16), function() cb.onAgain() end)
+	self.again.AnchorPoint, self.again.BackgroundColor3 = Vector2.new(1, 1), Color3.fromRGB(60, 150, 80)
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -200,6 +293,85 @@ function Hud:toast(text: string)
 	local stamp = os.clock()
 	self.toastStamp = stamp
 	task.delay(2, function() if self.toastStamp == stamp then self.toastL.Visible = false end end)
+end
+
+--- Top banner with priority (1 = most important). A lower-priority banner never covers a higher one; it waits (one slot).
+function Hud:banner(text: string, priority: number, seconds: number, colors)
+	local now = os.clock()
+	if self.bannerUntil and now < self.bannerUntil and priority > self.bannerPri then
+		self.bannerQueued = { text, priority, seconds, colors }
+		return
+	end
+	local l = self.bannerL
+	l.Text, l.Visible = text, true
+	l.BackgroundColor3 = colors and colors.bg or Color3.fromRGB(34, 40, 74)
+	l.TextColor3 = colors and colors.fg or Color3.fromRGB(255, 248, 230)
+	self.bannerPri, self.bannerUntil = priority, now + seconds
+	local stamp = now
+	self.bannerStamp = stamp
+	task.delay(seconds, function()
+		if self.bannerStamp ~= stamp then return end
+		l.Visible, self.bannerUntil = false, nil
+		local q = self.bannerQueued
+		self.bannerQueued = nil
+		if q then self:banner(q[1], q[2], q[3], q[4]) end
+	end)
+end
+
+--- Phone vs tablet by the absolute screen size (ART-62: short side >= 600 = tablet column).
+function Hud:isTablet(): boolean
+	local vs = self.gui.AbsoluteSize
+	return math.min(vs.X, vs.Y) >= 600
+end
+
+function Hud:renderPreview()
+	local st, pv = self.last, self.preview
+	local data = st and st.preview
+	local p = st and st.phase
+	if not data or not (p == "Preparation" or p == "WaveActive") then pv.Visible = false; return end
+	pv.Visible = true
+	local seen = {}
+	for k in string.gmatch(Players.LocalPlayer:GetAttribute("SeenEnemies") or "", "[^,]+") do seen[k] = true end
+	local open = self:isTablet() or p == "Preparation" or os.clock() < self.previewOpenUntil
+	local rows = data.rows
+	self.previewTitle.Text = if open then `NEXT: WAVE {data.wave}` .. (if data.boss then "  (BOSS)" else "") else `NEXT ▸`
+	for i, row in self.previewRows do
+		local r = rows[i]
+		row.Visible = open and r ~= nil
+		if r and open then
+			local def = Config.ENEMIES[r.type]
+			row.Icon.BackgroundColor3 = def.color
+			row.Icon.Size = if r.boss then UDim2.fromOffset(40, 40) else UDim2.fromOffset(36, 36)
+			local tags = (if not seen[r.type] then "  <font color=\"#FFD678\"><b>NEW</b></font>" else "") .. (if r.burst then "  <font color=\"#FF5A4E\"><b>BURST</b></font>" else "") .. (if r.boss then "  <font color=\"#FF5A4E\"><b>BOSS</b></font>" else "")
+			row.Text.Text = `{def.lore or r.type}  x{r.count}{tags}`
+		end
+	end
+	local shown = math.min(#rows, 4)
+	if open and #rows > 4 then self.previewTitle.Text ..= `  (+{#rows - 4} more)` end
+	if not open then -- collapsed chip: counts only
+		local parts = {}
+		for i = 1, math.min(#rows, 4) do table.insert(parts, `{rows[i].count} {Config.ENEMIES[rows[i].type].lore or rows[i].type}`) end
+		self.previewTitle.Text = "NEXT: " .. table.concat(parts, ", ")
+	end
+	pv.Size = if open then UDim2.fromOffset(280, 36 + shown * 44) else UDim2.fromOffset(280, 44)
+	pv.Position = UDim2.new(1, -12, 0, 56)
+end
+
+--- ART-64: cores pill outline pulse while the last stand lasts.
+function Hud:lastStand(on: boolean)
+	local sk = self.coresStroke
+	if on == (self.lastStandOn == true) then return end
+	self.lastStandOn = on
+	sk.Enabled = on
+	if on then
+		task.spawn(function()
+			while self.lastStandOn do
+				sk.Transparency = 0
+				game:GetService("TweenService"):Create(sk, TweenInfo.new(2), { Transparency = 0.8 }):Play()
+				task.wait(2)
+			end
+		end)
+	end
 end
 
 function Hud:setPlacing(defId)
@@ -293,7 +465,18 @@ end
 function Hud:setState(st)
 	self.last = st
 	if self.logo then self.logo.Visible = st.phase == "Lobby" end
-	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.sw and not st.sw.used and st.phase ~= "Lobby" then " +SW" else "")
+	local mySw = Players.LocalPlayer:GetAttribute("SecondWind") or 0
+	local swBy = st.sw and st.sw.by
+	self.swBtn.Visible = Config.SECOND_WIND.enabled and st.phase == "Lobby" and (mySw > 0 or swBy ~= nil)
+	if swBy == Players.LocalPlayer.UserId then
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = "Second Wind: BROUGHT (tap to keep it)", Color3.fromRGB(150, 110, 40)
+	elseif swBy then
+		local who = Players:GetPlayerByUserId(swBy)
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = `Second Wind brought by {who and who.DisplayName or "a teammate"}`, BG
+	else
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = `Bring Second Wind ({mySw})`, BG
+	end
 	self.cash.Text = `Cash {st.cash}`
 	self.towers.Text = `Towers {st.towers}/{st.maxTowers}`
 	self.towers.TextColor3 = if st.towers >= st.maxTowers then Color3.fromRGB(255, 120, 120) else Color3.fromRGB(200, 230, 200)
@@ -310,15 +493,9 @@ function Hud:setState(st)
 		elseif p == "Draft" then "Vote for a team upgrade"
 		elseif p == "Victory" then "Victory!" else "Defeat"
 	self.hint.BackgroundColor3 = if st.carriers > 0 then Color3.fromRGB(150, 40, 40) else BG
-	if p == "Preparation" and st.wave > 0 then -- what is coming (fixed template counts; the Wave Director may shift them by ~5%)
-		local parts = {}
-		for _, grp in Config.waveGroups(st.wave) do
-			local def = Config.ENEMIES[grp[1]]
-			table.insert(parts, `{grp[2]} {def.lore or grp[1]}{if def.boss then " (BOSS)" else ""}`)
-		end
-		self.sub.Text, self.sub.Visible = "Next: " .. table.concat(parts, ", "), true
-		self.sub.TextColor3 = Color3.fromRGB(220, 220, 255)
-	elseif p == "WaveActive" and st.daring and (st.combo or 0) < 3 then
+	self:renderPreview() -- ART-62 card replaces the old one-line "Next:" preview (server sends the rolled counts)
+	self:lastStand(Config.LAST_STAND.enabled and p == "WaveActive" and st.cores <= Config.LAST_STAND.cores)
+	if p == "WaveActive" and st.daring and (st.combo or 0) < 3 then
 		self.sub.Text, self.sub.Visible = `DARE ACTIVE: {st.daring}`, true
 		self.sub.TextColor3 = Color3.fromRGB(255, 150, 90)
 	elseif p == "WaveActive" and (st.combo or 0) >= 3 then
@@ -330,8 +507,8 @@ function Hud:setState(st)
 	self:markUpgradable(st.cash)
 	self:tutorial(st)
 	self:feltCheck(st)
-	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation" or p == "Victory" or p == "Defeat")
-	self.host.Text = if p == "Lobby" then "Start Match" elseif p == "Preparation" then (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave") else "Restart"
+	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation") -- results have their own Play again button (ART-63)
+	self.host.Text = if p == "Lobby" then "Start Match" else (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave")
 	local md = Config.MODES[st.mode or Config.DEFAULT_MODE]
 	self.mode.Visible = p == "Lobby"
 	self.mode.Text = if isHost then `{md.label}  (tap to change)` else md.label
@@ -364,7 +541,19 @@ function Hud:setState(st)
 	self.unsavedL.Visible = unsaved and r == nil
 	self.results.Visible = r ~= nil
 	if r then
-		local lines = { `<b>{if st.mode == "Endless" then `ENDLESS: reached wave {r.wavesCleared}` elseif p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		self.resTitle.Text = if st.mode == "Endless" then `ENDLESS: reached wave {r.wavesCleared}` elseif p == "Victory" then "VICTORY" else "DEFEAT" .. (if st.reason ~= "" then ": " .. st.reason else "")
+		self.resTitle.TextColor3 = if p == "Victory" or (st.mode == "Endless" and r.wavesCleared >= 10) then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(255, 90, 78)
+		self.resGoal.Text = (r.goals and r.goals[tostring(Players.LocalPlayer.UserId)]) or r.goal or ""
+		local rd = st.ready
+		if isHost then
+			self.again.Text = if rd and rd.of > 0 then `Play again ({rd.n}/{rd.of} ready)` else "Play again"
+		else
+			self.again.Text = if self.readySent then "Ready! Waiting for host" else "Ready for rematch"
+		end
+		self.leaveIsLobby = isHost
+		self.leave.Text = if isHost then "Lobby" else "Back to Kingdom"
+		self.leave.Visible = isHost or Config.PLACES.enabled
+		local lines = { `Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
 		if unsaved then table.insert(lines, `<font color="#ff7070"><b>NOT SAVED:</b> saving was unavailable, so your rewards from this match will not be kept.</font>`); table.insert(lines, "") end
 		for _, pl in r.players do
 			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
@@ -373,9 +562,11 @@ function Hud:setState(st)
 		end
 		table.insert(lines, "")
 		if r.bestCombo then table.insert(lines, `Best combo x{r.bestCombo} (+{r.comboCash} cash)   Early calls +{r.earlyCash}   Gilded caught {r.gildedKills}   Dares {r.daresTaken or 0} ({r.daresFlawless or 0} flawless)`); table.insert(lines, "") end
+		if st.sw and st.sw.used then table.insert(lines, "Second Wind was used this match."); table.insert(lines, "") end
 		if r.tip then table.insert(lines, "Tip: " .. r.tip); table.insert(lines, "") end
-		table.insert(lines, r.goal)
 		self.results.Text = table.concat(lines, "\n")
+	else
+		self.readySent = nil
 	end
 	if r then self.toastL.Visible = false end
 end

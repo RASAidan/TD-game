@@ -21,7 +21,7 @@ local function runLine(result: string, reason: string)
 	local c = m.context or {}
 	logLine("V1Run", { mid = m.matchId, at = m.startedAt, party = m.partySize, result = result, reason = reason, dur = math.round(os.clock() - m.t0),
 		waves = #m.waves, leaks = m.leaks, peak = m.peakEnemies, build = c.build, hp = c.hpMult, cash0 = c.startCash, coresLeft = c.coresLeft,
-		cashLeft = c.cashLeft, counts = m.counts, leakBy = m.leakBy, mix = (function() local o = {} for k, v in m.byTower do o[k] = v.built end return o end)() })
+		cashLeft = c.cashLeft, counts = m.counts, leakBy = m.leakBy, mix = (function() local o = {}; for k, v in m.byTower do o[k] = v.built end; return o end)() })
 end
 
 local function fresh()

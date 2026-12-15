@@ -6,9 +6,15 @@ local Route = require(RS.V1.Route)
 local Telemetry = require(script.Parent.Telemetry)
 
 local EnemyService = { active = {}, onKill = nil, onLeak = nil, contact = nil, onCarrierEnd = nil }
-local pools, nextId, folder = {}, 0, nil
+local pools, nextId, folder, fx = {}, 0, nil, nil
 
-function EnemyService.init(enemiesFolder) folder = enemiesFolder end
+--- fxRemote (optional): the Fx RemoteEvent, for plate-crack and armoured hit numbers (presentation only).
+function EnemyService.init(enemiesFolder, fxRemote) folder = enemiesFolder; fx = fxRemote end
+
+--- Armour right now: base (with plate crack, Config.armourOf) plus Wave Dare armour. Every damage path must use this.
+function EnemyService.armour(e): number
+	return Config.armourOf(e.def, e.cracked) + (e.armourAdd or 0)
+end
 
 local function acquire(typeName)
 	local pool = pools[typeName]
@@ -26,6 +32,7 @@ end
 local function release(e)
 	for _, c in e.part:GetChildren() do if c.Name == "CoreOrb" or c.Name == "Gild" then c:Destroy() end end
 	e.part:SetAttribute("Gilded", nil)
+	e.part:SetAttribute("Cracked", nil)
 	e.part.Parent = nil
 	e.part:SetAttribute("EnemyId", nil)
 	table.insert(pools[e.type], e.part)
@@ -150,8 +157,27 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 		local to = Vector3.new(fromPos.X - e.pos.X, 0, fromPos.Z - e.pos.Z)
 		if to.Magnitude > 0.1 and to.Unit:Dot(e.facing) > Config.BOSS.shield.arcDot then amount *= (1 - Config.BOSS.shield.reduction) end
 	end
-	amount = math.max(1, amount - e.def.armour - (e.armourAdd or 0))
+	local armour = EnemyService.armour(e)
+	local raw = amount
+	amount = math.max(1, amount - armour)
 	e.hp -= amount
+	-- Plate crack (ART-61, DECIDED): the server decides the moment HP first drops to the threshold; armour drops for good.
+	if not e.cracked and Config.shouldCrack(e.def, e.hp, e.maxHp) then
+		e.cracked = true
+		e.part:SetAttribute("Cracked", true)
+		Telemetry.count("plateCrack")
+		if fx then fx:FireAllClients("crack", e.pos + Vector3.new(0, e.def.size.Y, 0), e.id) end
+	end
+	-- Armoured hit numbers (ART-61): only for armoured enemies, at most one per enemy per minGap (keeps traffic low)
+	local HN = Config.HITNUM
+	if fx and HN.enabled and armour > 0 and not e.def.boss then
+		local now = os.clock()
+		if now >= (e.nextHitNum or 0) then
+			e.nextHitNum = now + HN.minGap
+			local blocked = math.min(raw, armour)
+			fx:FireAllClients("hit", e.pos + Vector3.new(0, e.def.size.Y, 0), math.floor(amount + 0.5), amount <= 2 * blocked)
+		end
+	end
 	e.part:SetAttribute("Hp", math.floor(math.max(0, e.hp) / e.maxHp * 20) / 20) -- 5% steps keep replication light
 	Telemetry.damage(source, amount)
 	if ownerUserId and source then

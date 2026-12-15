@@ -420,7 +420,7 @@ function Hero.init(r)
 	local function add(p)
 		Hero.heroes[p.UserId] = newHero(p)
 		task.spawn(function() -- the profile (and its Stable tack) may load after the hero exists: size the horse once it does
-			for _ = 1, 80 do if Profile.loaded[p.UserId] then break end task.wait(0.25) end
+			for _ = 1, 80 do if Profile.loaded[p.UserId] then break end; task.wait(0.25) end
 			local h = Hero.heroes[p.UserId]
 			if h and not h.mounted and Profile.loaded[p.UserId] then h.mountHp = mountMax(h) end
 		end)

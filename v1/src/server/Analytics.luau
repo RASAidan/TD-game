@@ -47,7 +47,7 @@ end
 function A.init(place: string)
 	A.place = place
 	local function onJoin(pl: Player)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end
 		local p = Profile.loaded[pl.UserId]
 		if p then A.session(pl, p) end
 	end

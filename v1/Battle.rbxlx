@@ -1,4 +1,4 @@
-<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX0000001E"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX0000001F"><Properties><string name="Name">Lighting</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX00000025"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000024"><Properties><string name="Name">V1</string></Properties><Item class="ModuleScript" referent="RBX00000020"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="Workspace" referent="RBX0000001F"><Properties><string name="Name">Workspace</string></Properties></Item><Item class="Lighting" referent="RBX00000020"><Properties><string name="Name">Lighting</string></Properties></Item><Item class="ReplicatedStorage" referent="RBX00000026"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000025"><Properties><string name="Name">V1</string></Properties><Item class="ModuleScript" referent="RBX00000021"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- ALL tuning lives here (server-side authority; clients read for presentation only).
 -- Every number is class 3 "provisional prototype tuning" unless noted. Core count 10 is OWNER-SET (provisional).
 local V = Vector3.new
@@ -41,9 +41,20 @@ C.OBSTACLES = { { center = V(0, 5, -35), size = V(4, 10, 20) }, { center = V(0, 
 C.ENEMIES = {
 	Grunt  = { lore = "Mistling", hp = 100,  speed = 10, armour = 0, bounty = 8, dps = 10,   size = V(3, 4, 3),   color = Color3.fromRGB(190, 80, 70) },
 	Runner = { lore = "Skitter", hp = 55,   speed = 17, armour = 0, bounty = 6, dps = 6,   size = V(2, 4, 2),   color = Color3.fromRGB(230, 170, 60) },
-	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120) },
+	Brute  = { lore = "Shellback", hp = 420,  speed = 7,  armour = 4, bounty = 30, dps = 30,  size = V(5, 6, 5),   color = Color3.fromRGB(110, 60, 120),
+		crack = { atHp = 0.5, armour = 2 } }, -- DECIDED (owner 2026-12-15, ART-61): plates crack at 50% HP, armour 4 -> 2 (server decides)
 	SiegeWarden = { lore = "Old Cragmaw", hp = 4000, speed = 6, armour = 6, bounty = 250, dps = 60, size = V(8, 10, 8), color = Color3.fromRGB(40, 40, 50), boss = true },
 }
+
+--- Current base armour of an enemy (before Wave Dare armour). Plate crack (ART-61): once HP first drops to atHp of max, armour
+--- drops for good. `cracked` is the enemy's own flag (set by the server the moment it happens), so a heal could never re-armour it.
+function C.armourOf(def, cracked: boolean?): number
+	if cracked and def.crack then return def.crack.armour end
+	return def.armour
+end
+function C.shouldCrack(def, hp: number, maxHp: number): boolean
+	return def.crack ~= nil and maxHp > 0 and hp > 0 and hp / maxHp <= def.crack.atHp
+end
 
 -- {enemy, count, gapSeconds} groups run in sequence. Fixed templates = Wave Director fallback.
 C.WAVES = {
@@ -58,6 +69,31 @@ C.WAVES = {
 	{ { "Brute", 6, 2.2 }, { "Runner", 12, 0.6 }, { "Grunt", 14, 0.8 } },
 	{ { "SiegeWarden", 1, 2.0 }, { "Brute", 4, 2.5 }, { "Grunt", 16, 0.8 } },
 }
+
+-- Authored wave sheet for waves 1-5 (plan/DES-20-WAVES-1-5.md, waves-1-5.json): exact spawn times, a live-enemy cap, authored bursts,
+-- own prep times. The Director never touches these waves. ON (design decision 2026-12-15, V1-DESIGN-DECISIONS.md D1): the sheet was
+-- written against master HP 60/40/200; we keep Config HP (owner found Normal easy). Waves 6+ use C.WAVES. enabled=false = old waves 1-5.
+C.WAVE_SHEET = { enabled = true, firstPrepSeconds = 30, prepSeconds = { [2] = 20, [3] = 20, [4] = 20, [5] = 35 }, waves = {
+	[1] = { cap = 4, burstAt = nil, spawns = { { 0, "Grunt" }, { 2.0, "Grunt" }, { 4.0, "Grunt" }, { 6.0, "Grunt" }, { 11.0, "Grunt" }, { 13.0, "Grunt" }, { 15.0, "Grunt" }, { 20.0, "Grunt" }, { 22.0, "Grunt" }, { 24.0, "Grunt" } } },
+	[2] = { cap = 6, burstAt = 27.6, spawns = { { 0, "Grunt" }, { 1.8, "Grunt" }, { 3.6, "Grunt" }, { 5.4, "Grunt" }, { 10.4, "Grunt" }, { 12.2, "Grunt" }, { 14.0, "Grunt" }, { 19.0, "Grunt" }, { 20.8, "Grunt" }, { 22.6, "Grunt" }, { 27.6, "Grunt" }, { 28.1, "Grunt" }, { 28.6, "Grunt" } } },
+	[3] = { cap = 8, burstAt = 30.8, spawns = { { 0, "Grunt" }, { 1.6, "Grunt" }, { 3.2, "Grunt" }, { 4.8, "Grunt" }, { 8.8, "Runner" }, { 12.8, "Grunt" }, { 14.3, "Grunt" }, { 15.8, "Grunt" }, { 17.3, "Grunt" }, { 22.3, "Grunt" }, { 23.8, "Grunt" }, { 25.3, "Grunt" }, { 26.8, "Grunt" }, { 30.8, "Runner" }, { 31.1, "Runner" }, { 31.4, "Runner" }, { 31.7, "Runner" }, { 32.0, "Runner" } } },
+	[4] = { cap = 10, burstAt = nil, spawns = { { 0, "Brute" }, { 5.0, "Brute" }, { 13.0, "Brute" }, { 18.0, "Brute" } } },
+	[5] = { cap = 12, burstAt = 28.4, spawns = { { 0, "Brute" }, { 5, "Grunt" }, { 6.4, "Grunt" }, { 7.8, "Grunt" }, { 9.2, "Grunt" }, { 14.2, "Brute" }, { 19.2, "Grunt" }, { 20.6, "Grunt" }, { 22.0, "Grunt" }, { 23.4, "Grunt" }, { 28.4, "Runner" }, { 28.7, "Runner" }, { 29.0, "Runner" }, { 29.3, "Runner" }, { 29.6, "Runner" }, { 29.9, "Runner" }, { 30.2, "Runner" } } },
+} }
+
+--- The authored sheet entry for a wave, or nil (sheet off, or a wave it does not cover).
+function C.sheetWave(n: number)
+	return if C.WAVE_SHEET.enabled then C.WAVE_SHEET.waves[n] else nil
+end
+--- Preparation seconds before wave n (sheet times when the sheet is on).
+function C.prepSeconds(n: number): number
+	local SH = C.WAVE_SHEET
+	if SH.enabled then
+		if n == 1 then return SH.firstPrepSeconds end
+		if SH.prepSeconds[n] then return SH.prepSeconds[n] end
+	end
+	return C.MATCH.prepSeconds
+end
 
 -- Endless extension (waves 11-100): counts grow 3.5%/wave, gaps tighten, enemy HP x1.09 per wave (compounding), a Siege Warden every 10th wave
 -- (a second one from wave 40, a third from 70). Provisional "as hard as it goes" design; nothing here is balanced.
@@ -93,6 +129,20 @@ end
 function C.waveHp(n) return if n <= 10 then 1 else 1.09 ^ (n - 10) end
 
 C.TARGETING = { "First", "Last", "Strongest", "Weakest", "Closest" }
+
+-- First design pass (ART-60..64, plan/ART-60-FIRST-PASS-SPECS.md). PROVISIONAL presentation rules; gameplay is unchanged except the
+-- 3 s burst pause below.
+-- Burst warning (ART-60): a group whose spawn gap is <= maxGap and count >= minCount is a "burst". The server warns warnSeconds before
+-- its first spawn and holds that spawn until the warning has run its full time (DES-21: L = 3 s). Timing is server time only.
+C.BURST = { enabled = true, warnSeconds = 3, maxGap = 0.75, minCount = 5, sheetWindow = 3.5 } -- sheetWindow: authored burst = spawns within 3.5 s of burstAt
+-- Shellback intro (ART-61): name card shown in a player's first `cards` matches that contain a Shellback (profile counter), then audio only.
+C.INTRO = { enabled = true, enemy = "Brute", cards = 3, text = "SHELLBACK: armoured. Heavy hits crack it." }
+-- Armoured hit numbers (ART-61): grey when armour cut the hit, white when the hit did > 2x what armour removed. One number per enemy per minGap.
+C.HITNUM = { enabled = true, minGap = 0.25 }
+-- Last stand (ART-64): client-only glow when cores <= this during a wave. Art only, no stat.
+C.LAST_STAND = { enabled = true, cores = 2 }
+-- Rematch (ART-63): non-hosts can mark ready; the match restarts when the host taps Play again or everyone is ready.
+C.REMATCH = { allReady = true }
 
 -- 3 families x 2 specialisations. Chosen at build time (assumption: spec does not define the unlock point).
 C.TOWERS = {
@@ -264,7 +314,7 @@ C.BUILDINGS = {
 	TownHall    = { cost = { wood = 400, stone = 250, iron = 75, gold = 400, food = 100 }, maxLevel = 3, tier = 1 }, -- starts at Lv TOWNHALL_START (free); each level unlocks the next building level, +storage
 }
 -- Closed alpha (provisional). allowUserIds empty = anyone who can open the private experience; add UserIds to restrict.
-C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.7.4 handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
+C.ALPHA = { enabled = true, build = "Lanternfall V1 closed alpha 0.9.0 wavesheet1-5 secondwind fxbudget firstpass(burst,crack,preview,goal,laststand)+hardening handoff+party bossdrums gear hallTiers keys fun(valor,combo,shatter,gilded,earlycall,dare,overdrive,veteran,undo,sfx) perks towers20 (solo hp1.3)", allowUserIds = {}, feedbackMaxChars = 500, feedbackCooldown = 8, feedbackPerSession = 25 }
 -- Anti-exploit economy rules (provisional). Rewards need a VALID match and real participation; everything else is capped.
 C.ECON = {
 	minWavesForLossPay = 3,   -- a lost match pays only if at least this many waves were cleared (stops lose-fast farming)
@@ -322,7 +372,23 @@ C.SFX = {
 	reward = { id = "rbxasset://sounds/volume_slider.ogg", vol = 0.8, pitch = 2.0, gap = 0.1 },
 	alarm = { id = "rbxasset://sounds/action_jump_land.mp3", vol = 1.0, pitch = 0.5, gap = 0.5 },
 	boom = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 0.7, gap = 0.3 },
+	-- ART-60/61 placeholders (real horn / plate clangs need uploads): burst horn, Shellback cue (2 clangs), plate crack
+	horn = { id = "rbxasset://sounds/action_get_up.mp3", vol = 1.0, pitch = 0.75, gap = 1.0 },
+	clang = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.5, pitch = 2.4, gap = 0.2 },
+	clang2 = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.8, pitch = 2.0, gap = 0.2 },
+	crack = { id = "rbxasset://sounds/impact_explosion_03.mp3", vol = 0.6, pitch = 2.8, gap = 0.15 },
 }
+-- Accessibility (ART-60 section 0): Reduce Effects keeps all information and drops pulses, shake, particles and flashes.
+-- Per player it is the "ReduceEffects" attribute (set by the in-match Settings toggle); this is the default.
+C.UI = { reduceEffects = false }
+-- Client effect budget (handover rule: gameplay identical everywhere, only client cost drops). Per second, per client. Over budget,
+-- cosmetic effects are skipped (beams, hit numbers, bursts); toasts, warnings and kill cash pops are never dropped.
+C.FX_BUDGET = { beams = 40, hitNums = 12, bursts = 10 }
+-- Second Wind (plan/15 section 7, owner idea, DECIDED to exist; numbers PROVISIONAL): an ultra-rare saved item. Armed in the LOBBY by a
+-- holder (never offered after a defeat or mid-match); if the team runs out of cores on a BOSS wave, it is used once: the match goes on
+-- with `restoreCores`. One per team per match. Earned only by milestones (no random drops, no timers); not for sale in V1.
+-- Earn: first win at each difficulty, first flawless win (all cores), then every `everyWins` wins (~1 per 15-25 matches at 80% wins).
+C.SECOND_WIND = { enabled = true, cap = 3, restoreCores = 3, everyWins = 20 }
 function C.valorLevel(v: number): number
 	local lv = 1
 	for i, need in C.FUN.valor.levels do if v >= need then lv = i end end
@@ -371,7 +437,7 @@ C.PERKS = {
 }
 
 return C
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000021"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000022"><Properties><string name="Name">Net</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local NAMES = { "Request", "State", "Fx" }
@@ -392,7 +458,7 @@ function Net.get()
 	return { Request = folder:WaitForChild("Request"), State = folder:WaitForChild("State"), Fx = folder:WaitForChild("Fx") }
 end
 return Net
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000022"><Properties><string name="Name">Placement</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000023"><Properties><string name="Name">Placement</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Used by the client (preview colour) and the server (authority). Server result always wins.
 local Config = require(script.Parent.Config)
 local Route = require(script.Parent.Route)
@@ -439,7 +505,7 @@ function Placement.blocked(a: Vector3, b: Vector3): boolean
 end
 
 return Placement
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000023"><Properties><string name="Name">Route</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000024"><Properties><string name="Name">Route</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 local Config = require(script.Parent.Config)
 local pts = Config.ROUTE
 local cum = { 0 }
@@ -470,7 +536,7 @@ function Route.distanceTo(p: Vector3): number
 end
 
 return Route
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000026"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">AlphaService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000027"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">V1Server</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">AlphaService</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Closed alpha support: optional allowlist, in-game feedback capture (printed + saved best-effort), build stamp lives in Config.ALPHA.
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
@@ -566,7 +632,7 @@ end
 function A.init(place: string)
 	A.place = place
 	local function onJoin(pl: Player)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end
 		local p = Profile.loaded[pl.UserId]
 		if p then A.session(pl, p) end
 	end
@@ -878,9 +944,15 @@ local Route = require(RS.V1.Route)
 local Telemetry = require(script.Parent.Telemetry)
 
 local EnemyService = { active = {}, onKill = nil, onLeak = nil, contact = nil, onCarrierEnd = nil }
-local pools, nextId, folder = {}, 0, nil
+local pools, nextId, folder, fx = {}, 0, nil, nil
 
-function EnemyService.init(enemiesFolder) folder = enemiesFolder end
+--- fxRemote (optional): the Fx RemoteEvent, for plate-crack and armoured hit numbers (presentation only).
+function EnemyService.init(enemiesFolder, fxRemote) folder = enemiesFolder; fx = fxRemote end
+
+--- Armour right now: base (with plate crack, Config.armourOf) plus Wave Dare armour. Every damage path must use this.
+function EnemyService.armour(e): number
+	return Config.armourOf(e.def, e.cracked) + (e.armourAdd or 0)
+end
 
 local function acquire(typeName)
 	local pool = pools[typeName]
@@ -898,6 +970,7 @@ end
 local function release(e)
 	for _, c in e.part:GetChildren() do if c.Name == "CoreOrb" or c.Name == "Gild" then c:Destroy() end end
 	e.part:SetAttribute("Gilded", nil)
+	e.part:SetAttribute("Cracked", nil)
 	e.part.Parent = nil
 	e.part:SetAttribute("EnemyId", nil)
 	table.insert(pools[e.type], e.part)
@@ -1022,8 +1095,27 @@ function EnemyService.damage(e, amount: number, ownerUserId: number?, source: st
 		local to = Vector3.new(fromPos.X - e.pos.X, 0, fromPos.Z - e.pos.Z)
 		if to.Magnitude > 0.1 and to.Unit:Dot(e.facing) > Config.BOSS.shield.arcDot then amount *= (1 - Config.BOSS.shield.reduction) end
 	end
-	amount = math.max(1, amount - e.def.armour - (e.armourAdd or 0))
+	local armour = EnemyService.armour(e)
+	local raw = amount
+	amount = math.max(1, amount - armour)
 	e.hp -= amount
+	-- Plate crack (ART-61, DECIDED): the server decides the moment HP first drops to the threshold; armour drops for good.
+	if not e.cracked and Config.shouldCrack(e.def, e.hp, e.maxHp) then
+		e.cracked = true
+		e.part:SetAttribute("Cracked", true)
+		Telemetry.count("plateCrack")
+		if fx then fx:FireAllClients("crack", e.pos + Vector3.new(0, e.def.size.Y, 0), e.id) end
+	end
+	-- Armoured hit numbers (ART-61): only for armoured enemies, at most one per enemy per minGap (keeps traffic low)
+	local HN = Config.HITNUM
+	if fx and HN.enabled and armour > 0 and not e.def.boss then
+		local now = os.clock()
+		if now >= (e.nextHitNum or 0) then
+			e.nextHitNum = now + HN.minGap
+			local blocked = math.min(raw, armour)
+			fx:FireAllClients("hit", e.pos + Vector3.new(0, e.def.size.Y, 0), math.floor(amount + 0.5), amount <= 2 * blocked)
+		end
+	end
 	e.part:SetAttribute("Hp", math.floor(math.max(0, e.hp) / e.maxHp * 20) / 20) -- 5% steps keep replication light
 	Telemetry.damage(source, amount)
 	if ownerUserId and source then
@@ -1717,7 +1809,7 @@ function Hero.init(r)
 	local function add(p)
 		Hero.heroes[p.UserId] = newHero(p)
 		task.spawn(function() -- the profile (and its Stable tack) may load after the hero exists: size the horse once it does
-			for _ = 1, 80 do if Profile.loaded[p.UserId] then break end task.wait(0.25) end
+			for _ = 1, 80 do if Profile.loaded[p.UserId] then break end; task.wait(0.25) end
 			local h = Hero.heroes[p.UserId]
 			if h and not h.mounted and Profile.loaded[p.UserId] then h.mountHp = mountMax(h) end
 		end)
@@ -1876,7 +1968,7 @@ function K.init()
 		end
 	end)
 	Players.PlayerAdded:Connect(function(pl)
-		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
+		for _ = 1, 120 do if Profile.loaded[pl.UserId] then break end; task.wait(0.25) end -- load may wait up to 20 s for a handoff lock
 		local p = Profile.loaded[pl.UserId]
 		local last = if p then p.kingdom.lastSettle else 0
 		local added = K.settle(pl) -- offline collection (handout 13.2 idle_reward_collected)
@@ -1910,7 +2002,7 @@ require(script.Parent.Analytics).init("battle")
 
 local remotes = Net.get()
 local world = Arena.build()
-EnemyService.init(world.Enemies)
+EnemyService.init(world.Enemies, remotes.Fx)
 TowerService.init(world.Towers, remotes.Fx)
 Hero.init(remotes)
 NPC.init(remotes)
@@ -1927,7 +2019,8 @@ remotes.Request.OnServerEvent:Connect(function(player, payload)
 	local ok, err = xpcall(Match.request, debug.traceback, player, payload)
 	if not ok then
 		warn("[V1] request failed: " .. tostring(err))
-		if game:GetService("RunService"):IsStudio() then remotes.Fx:FireClient(player, "toast", "SERVER ERROR: " .. string.sub(tostring(err), 1, 160)) end
+		if game:GetService("RunService"):IsStudio() then remotes.Fx:FireClient(player, "toast", "SERVER ERROR: " .. string.sub(tostring(err), 1, 160))
+		else remotes.Fx:FireClient(player, "toast", "Something went wrong. Please try again.") end -- live: never show internals
 	end
 end)
 Players.PlayerRemoving:Connect(function(p) last[p] = nil end)
@@ -1961,6 +2054,8 @@ local Rejoin = require(script.Parent.RejoinService)
 local Handoff = require(script.Parent.HandoffService)
 local Alpha = require(script.Parent.AlphaService)
 local HttpService = game:GetService("HttpService")
+local Route = require(RS.V1.Route)
+local lastEndAt = nil -- os.clock() of the last results screen (rematch timing, ART-63)
 
 local M = Config.MATCH
 local Match = {}
@@ -1972,6 +2067,7 @@ local function newState()
 		queue = {}, nextSpawn = 0, hpMult = 1, hostId = s.hostId, stats = {}, reason = "",
 		combo = 0, comboLast = 0, bestCombo = 0, comboCash = 0, earlyCash = 0, gildedKills = 0,
 		dareOffer = nil, dareAccepted = false, dare = nil, daresTaken = 0, daresFlawless = 0, odReady = {},
+		preview = nil, introDone = {}, ready = {}, swBy = nil, swUsed = false,
 		mode = s.mode or Config.DEFAULT_MODE } -- mode survives restart (host's last pick)
 end
 
@@ -1989,11 +2085,25 @@ end
 
 local function buildQueue(wave)
 	local q = {}
-	for _, g in Config.waveGroups(wave) do
+	local SH = Config.sheetWave(wave)
+	if SH then -- authored wave (DES-20): exact times, authored burst, no Director
+		local sp = SH.spawns
+		for i, e in sp do
+			local burst = nil
+			if SH.burstAt and e[1] == SH.burstAt then
+				burst = 0
+				for _, o in sp do if o[1] >= SH.burstAt and o[1] < SH.burstAt + Config.BURST.sheetWindow then burst += 1 end end
+			end
+			table.insert(q, { type = e[2], gap = if sp[i + 1] then sp[i + 1][1] - e[1] else 0, burst = burst })
+		end
+	end
+	for _, g in (if SH then {} else Config.waveGroups(wave)) do
 		local count = g[2]
 		-- Director scales regular groups only; boss groups are never touched (fundamental mechanics stay fixed)
 		if Config.DIRECTOR.enabled and not Config.ENEMIES[g[1]].boss then count = math.max(1, math.floor(count * (1 + s.adj) + 0.5)) end
-		for i = 1, count do table.insert(q, { type = g[1], gap = g[3] }) end
+		local B = Config.BURST -- ART-60: a fast, big group is a burst; its first item carries the warning
+		local burst = B.enabled and g[3] <= B.maxGap and count >= B.minCount
+		for i = 1, count do table.insert(q, { type = g[1], gap = g[3], burst = if burst and i == 1 then count else nil }) end
 	end
 	local G = Config.FUN.gilded -- maybe turn one regular enemy gold (seeded per match and wave: the same for everyone, replayable)
 	local rng = Random.new(s.seed + wave * 7919)
@@ -2021,6 +2131,72 @@ local function waveHasBoss(wave)
 	return false
 end
 
+--- Wave preview card (ART-62): the rolled counts for a wave (Director adjustment as it stands now), grouped by enemy in order.
+local function previewOf(wave)
+	if wave < 1 or wave > Config.MODES[s.mode].waves then return nil end
+	local rows, byType = {}, {}
+	for _, item in buildQueue(wave) do
+		local r = byType[item.type]
+		if not r then
+			r = { type = item.type, count = 0, burst = false, boss = Config.ENEMIES[item.type].boss == true }
+			byType[item.type] = r
+			table.insert(rows, r)
+		end
+		r.count += 1
+		if item.burst then r.burst = true end
+	end
+	return { wave = wave, rows = rows, boss = waveHasBoss(wave) }
+end
+
+--- Enemies a profile has met (NEW tag on the preview card). Mirrored to a player attribute for the client.
+local function syncSeen(pl)
+	local prof = Profile.loaded[pl.UserId]
+	if not prof then return end
+	prof.seen = prof.seen or {}
+	local names = {}
+	for k in prof.seen do table.insert(names, k) end
+	pl:SetAttribute("SeenEnemies", table.concat(names, ","))
+end
+
+--- First spawn of an enemy type this match: mark it seen; the intro enemy (Shellback) gets its cue + name card (ART-61).
+local function firstSpawn(typeName)
+	if s.introDone[typeName] then return end
+	s.introDone[typeName] = true
+	local IN = Config.INTRO
+	for _, pl in Players:GetPlayers() do
+		local prof = Profile.loaded[pl.UserId]
+		if prof then
+			prof.seen = prof.seen or {}
+			prof.intro = prof.intro or {}
+			if IN.enabled and typeName == IN.enemy then
+				local n = prof.intro[typeName] or 0
+				remotes.Fx:FireClient(pl, "intro", typeName, if n < IN.cards then IN.text else nil)
+				prof.intro[typeName] = n + 1
+			end
+			prof.seen[typeName] = true
+			syncSeen(pl)
+		elseif IN.enabled and typeName == IN.enemy then
+			remotes.Fx:FireClient(pl, "intro", typeName, IN.text)
+		end
+	end
+end
+
+--- Burst warning (ART-60): tell everyone `lead` seconds ahead. The spawn waits for the full warning (server time decides).
+local function warnBurst(item, lead)
+	local def = Config.ENEMIES[item.type]
+	remotes.Fx:FireAllClients("burstWarn", Route.at(0), { enemy = item.type, lore = def.lore or item.type, count = item.burst,
+		spawnAt = workspace:GetServerTimeNow() + lead, wave = s.wave })
+	Telemetry.count("burstWarn")
+end
+
+--- Next item is a burst: warn exactly warnSeconds before it spawns; if the gap is shorter, hold the spawn so the warning runs in full.
+local function planWarn(nxt, now)
+	if not nxt or not nxt.burst then return end
+	local W = Config.BURST.warnSeconds
+	if s.nextSpawn - now < W then s.nextSpawn = now + W end
+	s.warnItem, s.warnAt = nxt, s.nextSpawn - W
+end
+
 local function enterPrep()
 	TowerService.limit = Config.towerLimit(s.wave, s.party or 1)
 	s.phase = "Preparation"
@@ -2033,7 +2209,8 @@ local function enterPrep()
 	end
 	TowerService.undoTag = s.wave -- free undo window opens
 	TowerService.resync()
-	s.phaseEnd = os.clock() + M.prepSeconds / s.speed -- wave speed affects prep duration only
+	s.phaseEnd = os.clock() + Config.prepSeconds(s.wave) / s.speed -- wave speed affects prep duration only
+	s.preview = previewOf(s.wave)
 end
 
 local function startWave()
@@ -2050,15 +2227,21 @@ local function startWave()
 		Telemetry.note("dare", { id = s.dare.id, wave = s.wave })
 	end
 	s.nextSpawn = os.clock() + 1
+	s.cap = (Config.sheetWave(s.wave) or {}).cap -- authored live-enemy cap (SRV-12): a weak defence stretches the wave, never floods it
+	s.warnItem = nil
+	planWarn(s.queue[1], os.clock())
+	s.preview = previewOf(s.wave + 1) -- one wave ahead during the wave (Director may still move counts by ~5%)
 	s.waveStart, s.waveLeaks, s.waveDefeats0 = os.clock(), 0, Hero.defeats
 	Telemetry.waveStart(s.wave, s.cash, M.cores - Core.lost)
 	local names, seen = {}, {}
-	for _, g in Config.waveGroups(s.wave) do if not seen[g[1]] then seen[g[1]] = true; table.insert(names, g[1]) end end
+	for _, it in s.queue do if not seen[it.type] then seen[it.type] = true; table.insert(names, Config.ENEMIES[it.type].lore or it.type) end end -- what really spawns (sheet or groups), lore names
 	remotes.Fx:FireAllClients("toast", (if waveHasBoss(s.wave) then "BOSS WAVE " else "Wave ") .. s.wave .. ": " .. table.concat(names, ", ") .. " incoming")
 end
 
 local function end_(phase, reason)
 	s.phase, s.reason = phase, reason or ""
+	s.preview, s.ready = nil, {}
+	lastEndAt = os.clock()
 	if phase ~= "Victory" then Telemetry.waveEnd(s.cash, M.cores - Core.lost) end -- Victory already logged its wave end
 	Telemetry.setContext({ coresLeft = M.cores - Core.lost, cashLeft = s.cash, towersAlive = #TowerService.towers,
 		bestCombo = s.bestCombo, comboCash = s.comboCash, earlyCash = s.earlyCash, gildedKills = s.gildedKills,
@@ -2083,8 +2266,14 @@ local function end_(phase, reason)
 		local tp = Telemetry.players()[pl.UserId] or {}
 		local score = (tp.towerDamage or 0) + (tp.heroDamage or 0) + (tp.mountDamage or 0) + (tp.wallSeconds or 0) * Config.CONTRIB.wallSecond + (tp.rallyBuffs or 0) * Config.CONTRIB.rallyBuff
 		info.participated = st ~= nil and score >= Config.ECON.minContribution -- AFK / token-effort players are never paid
-		local ok, why = Profile.grant(pl.UserId, s.matchId, scale, won, info) -- idempotent by matchId
+		info.flawless = won and M.cores - Core.lost >= M.cores
+		info.difficulty = Config.MATCH_DIFFICULTY
+		local ok, why, earned = Profile.grant(pl.UserId, s.matchId, scale, won, info) -- idempotent by matchId
 		if not ok then print(`[V1Econ] no pay user={pl.UserId}: {why}`) end
+		if earned and #earned > 0 then
+			Telemetry.note("secondWindEarned", { uid = pl.UserId, why = earned })
+			remotes.Fx:FireClient(pl, "toast", "You earned a SECOND WIND! Bring it to a boss fight from the lobby.")
+		end
 	end
 end
 
@@ -2104,6 +2293,24 @@ local function comboKill(pos)
 		Telemetry.count("comboBonus")
 		remotes.Fx:FireAllClients("combo", s.combo, bonus)
 	end
+end
+
+--- All cores gone. On a boss wave with an armed Second Wind, it is used once instead (plan/15 section 7). Else: defeat.
+local function coresGone()
+	if s.phase ~= "WaveActive" then return end
+	local SW = Config.SECOND_WIND
+	if SW.enabled and s.swBy and not s.swUsed and waveHasBoss(s.wave) and Players:GetPlayerByUserId(s.swBy) then
+		if Profile.item(s.swBy, "secondWind", -1, "used", "swUse:" .. s.matchId) then
+			s.swUsed = true
+			Core.lost = M.cores - SW.restoreCores
+			Telemetry.count("secondWindUsed")
+			Telemetry.note("secondWind", { uid = s.swBy, wave = s.wave })
+			remotes.Fx:FireAllClients("toast", `SECOND WIND! {SW.restoreCores} cores restored. Hold the line!`)
+			task.spawn(Profile.saveId, s.swBy)
+			return
+		end
+	end
+	end_("Defeat", "All cores lost")
 end
 
 local function onKill(e, uid, source)
@@ -2130,18 +2337,18 @@ local function onLeak(e)
 	Telemetry.leak(e.type)
 	s.waveLeaks += 1
 	if e.def.boss then -- the Warden never carries; reaching the gate costs cores outright
-		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+		if Core.lose(Config.CORE.bossLeakCores, nil, "boss") then coresGone() end
 		return false
 	end
 	if Core.trySteal(e, os.clock()) then return true end -- it becomes a carrier
 	-- could not steal (2 carriers out, or nothing stealable): the leak still costs (was free before 2026-12-15)
 	local n = Config.CORE.overflowLeakCores or 0
-	if n > 0 and Core.lose(n, nil, "leak") and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+	if n > 0 and Core.lose(n, nil, "leak") then coresGone() end
 	return false
 end
 
 local function onCarrierEnd(e, how)
-	if Core.lose(1, e, how) and s.phase == "WaveActive" then end_("Defeat", "All cores lost") end
+	if Core.lose(1, e, how) then coresGone() end
 end
 
 --- One plain "what went wrong / what to try" line from measured leaks, tower mix and unspent cash (handout section 9).
@@ -2163,6 +2370,37 @@ local function coachTip(won)
 	return "Upgrade towers near the gate and keep the hero on the busiest stretch."
 end
 
+--- Results "Next goal" line (ART-63): the nearest reachable goal; first rule that matches wins. Max 60 characters.
+local function nextGoal(won)
+	local MD = Config.MODES[s.mode]
+	local cores, maxC = M.cores - Core.lost, M.cores
+	if MD.winAtWave then return nil end -- Endless: per player (their own best), see goalsFor
+	if won then
+		if cores < maxC then return `Next goal: win with all {maxC} cores. You kept {cores}.` end
+		return "Next goal: try Endless. How far past wave 10?"
+	end
+	if s.reason == "Host left" then return "Next goal: finish a match. The host left this one." end
+	local n = math.max(s.wave, 1)
+	if n < 5 then return `Next goal: reach wave 5. You got to wave {n}.` end
+	local lb, worst, most = Telemetry.leakBy(), nil, 0
+	for k, v in lb do if v > most then worst, most = k, v end end
+	if worst == "Brute" then return `Next goal: beat wave {n}. Siege cracks Shellbacks.` end
+	if worst == "Runner" then return `Next goal: beat wave {n}. Guard the first bend vs Skitters.` end
+	return `Next goal: beat wave {n}. You were {math.max(cores, 0)} cores away.`
+end
+
+--- Endless next goal per player: pass their own best (profile bestEndlessWave, already updated by this match's grant).
+local function goalsFor()
+	if not Config.MODES[s.mode].winAtWave then return nil end
+	local out = {}
+	for _, pl in Players:GetPlayers() do
+		local prof = Profile.loaded[pl.UserId]
+		local best = (prof and prof.bestEndlessWave) or 0
+		out[tostring(pl.UserId)] = `Next goal: pass wave {best + 1} (best: {best}).`
+	end
+	return out
+end
+
 local function results()
 	local W, out = Config.CONTRIB, {}
 	local total = 0
@@ -2179,7 +2417,7 @@ local function results()
 	end
 	for _, r in out do r.share = if total > 0 then math.round(r.score / total * 100) else 0 end
 	return { daresTaken = s.daresTaken, daresFlawless = s.daresFlawless, bestCombo = s.bestCombo, comboCash = s.comboCash, earlyCash = s.earlyCash, gildedKills = s.gildedKills, players = out, wavesCleared = math.max(0, s.wave - (if s.phase == "Victory" then 0 else 1)), coresLeft = M.cores - Core.lost,
-		tip = coachTip(s.phase == "Victory"), goal = Config.NEXT_GOAL }
+		tip = coachTip(s.phase == "Victory"), goal = nextGoal(s.phase == "Victory") or Config.NEXT_GOAL, goals = goalsFor() }
 end
 
 --- userIds playing on a temporary (never saved) profile: storage down, or the previous server held the save > 20 s. Shown as a warning.
@@ -2190,6 +2428,19 @@ local function unsavedIds()
 		if p and p.temporary then table.insert(out, pl.UserId) end
 	end
 	return out
+end
+
+--- Rematch votes (ART-63): non-hosts who tapped "Ready for rematch" and are still here, out of all non-hosts.
+local function readyCount()
+	if s.phase ~= "Victory" and s.phase ~= "Defeat" then return nil end
+	local n, of = 0, 0
+	for _, pl in Players:GetPlayers() do
+		if pl.UserId ~= s.hostId then
+			of += 1
+			if s.ready[pl.UserId] then n += 1 end
+		end
+	end
+	return { n = n, of = of }
 end
 
 local function snapshot()
@@ -2205,6 +2456,8 @@ local function snapshot()
 		combo = if now - s.comboLast <= Config.FUN.combo.window then s.combo else 0, bestCombo = s.bestCombo,
 		earlyBonus = if Config.FUN.earlyCall.enabled and s.phase == "Preparation" then math.floor(math.max(0, s.phaseEnd - now) * s.speed * Config.FUN.earlyCall.perSecond * (s.incomeMult or 1)) else 0,
 		results = if s.phase == "Victory" or s.phase == "Defeat" then results() else nil,
+		preview = s.preview, ready = readyCount(),
+		sw = if s.swBy then { by = s.swBy, used = s.swUsed } else nil,
 	}
 end
 
@@ -2264,6 +2517,16 @@ function Match.init(r)
 			Rejoin.onLeave(p, false) -- non-host: slot held 90 s; towers keep their owner id
 			Handoff.markRejoin(p.UserId) -- lets the Kingdom offer "Rejoin battle" for the same window
 		end
+		if p.UserId == s.swBy and s.phase == "Lobby" then s.swBy = nil end -- their Second Wind leaves with them
+		-- Host left in the lobby or on the results screen: hand the host role on, or nobody could start / play again.
+		-- (A live match already ended above: no host migration mid-match in V1.) Deferred: p is still listed during PlayerRemoving.
+		if p.UserId == s.hostId then
+			task.defer(function()
+				s.hostId = nil
+				claimHost()
+				s.ready = {}
+			end)
+		end
 	end)
 	claimHost()
 end
@@ -2281,14 +2544,22 @@ function Match.tick(dt)
 			enterPrep()
 		end
 	elseif s.phase == "WaveActive" then
-		if #s.queue > 0 and now >= s.nextSpawn then
+		if s.warnItem and now >= s.warnAt then -- burst warning exactly warnSeconds before its spawn
+			warnBurst(s.warnItem, math.max(0, s.nextSpawn - now))
+			s.warnItem = nil
+		end
+		if #s.queue > 0 and now >= s.nextSpawn and s.cap and EnemyService.count() >= s.cap and not s.queue[1].burst then
+			s.nextSpawn = now + 0.25 -- at the live cap: wait (bursts are authored and never held back)
+		elseif #s.queue > 0 and now >= s.nextSpawn then
 			local item = table.remove(s.queue, 1)
 			EnemyService.spawn(item.type, s.hpMult * Config.waveHp(s.wave) * (if s.dare then s.dare.hp or 1 else 1), item.gilded, s.dare)
+			firstSpawn(item.type)
 			if item.gilded then
 				Telemetry.count("gildedSpawn")
 				remotes.Fx:FireAllClients("toast", `A GILDED {Config.ENEMIES[item.type].lore or item.type} appeared! Kill it for x{Config.FUN.gilded.bountyMult} cash`)
 			end
 			s.nextSpawn = now + item.gap / s.speed -- wave speed affects spawn interval only
+			planWarn(s.queue[1], now)
 		elseif #s.queue == 0 and EnemyService.count() == 0 then
 			local DR = Config.FUN.dare
 			local flawless = s.waveLeaks == 0
@@ -2333,6 +2604,34 @@ local function reply(p, ok, msg)
 	if not ok and msg then remotes.Fx:FireClient(p, "toast", msg) end
 end
 
+--- Lobby -> Preparation. Party size, difficulty and start cash are fixed here for the whole match.
+local function startMatch()
+	s.wave = 1
+	s.startedAt = os.clock()
+	local D = Config.DIFFICULTY[Config.MATCH_DIFFICULTY]
+	s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)] * D.hp
+	s.incomeMult = M.partyIncomeMult[math.clamp(#Players:GetPlayers(), 1, 4)]
+	s.party = math.clamp(#Players:GetPlayers(), 1, 4)
+	s.cash = math.floor(M.startCash * s.incomeMult * D.startCash)
+	Telemetry.beginMatch()
+	for _, pl in Players:GetPlayers() do if devices[pl.UserId] then Telemetry.note("device", devices[pl.UserId]) end end
+	for _, pl in Players:GetPlayers() do -- Kingdom gear in use (Blacksmith/Stable sidegrades), for balance checks
+		local prof = Profile.loaded[pl.UserId]
+		local _, w = Config.gearFor(prof, "weapon")
+		local _, tk = Config.gearFor(prof, "tack")
+		Telemetry.note("gear", { uid = pl.UserId, w = w, t = tk })
+	end
+	Telemetry.setContext({ build = Config.ALPHA.build, difficulty = Config.MATCH_DIFFICULTY, hpMult = s.hpMult, incomeMult = s.incomeMult, startCash = s.cash, maxTowers = Config.towerLimit(1, s.party), mode = s.mode })
+	Mods.reset()
+	Core.reset()
+	Draft.reset()
+	Hero.reset()
+	NPC.deploy()
+	enterPrep()
+	for _, pl in Players:GetPlayers() do syncSeen(pl) end
+	if lastEndAt then Telemetry.note("rematch", { gap = math.floor(os.clock() - lastEndAt) }); lastEndAt = nil end -- ART-63: results -> next match time
+end
+
 --- p: Player, d: untrusted payload table
 function Match.request(p, d)
 	if type(d) ~= "table" or type(d.type) ~= "string" then return end
@@ -2340,30 +2639,7 @@ function Match.request(p, d)
 	local building = s.phase == "Preparation" or s.phase == "WaveActive"
 	local heroOk = building or s.phase == "Lobby" -- hero keys/buttons also work in the lobby for practice
 	if t == "start" then
-		if isHost(p) and s.phase == "Lobby" then
-			s.wave = 1
-			s.startedAt = os.clock()
-			local D = Config.DIFFICULTY[Config.MATCH_DIFFICULTY]
-			s.hpMult = M.partyHpMult[math.clamp(#Players:GetPlayers(), 1, 4)] * D.hp
-			s.incomeMult = M.partyIncomeMult[math.clamp(#Players:GetPlayers(), 1, 4)]
-			s.party = math.clamp(#Players:GetPlayers(), 1, 4)
-			s.cash = math.floor(M.startCash * s.incomeMult * D.startCash)
-			Telemetry.beginMatch()
-			for _, pl in Players:GetPlayers() do if devices[pl.UserId] then Telemetry.note("device", devices[pl.UserId]) end end
-			for _, pl in Players:GetPlayers() do -- Kingdom gear in use (Blacksmith/Stable sidegrades), for balance checks
-				local prof = Profile.loaded[pl.UserId]
-				local _, w = Config.gearFor(prof, "weapon")
-				local _, tk = Config.gearFor(prof, "tack")
-				Telemetry.note("gear", { uid = pl.UserId, w = w, t = tk })
-			end
-			Telemetry.setContext({ build = Config.ALPHA.build, difficulty = Config.MATCH_DIFFICULTY, hpMult = s.hpMult, incomeMult = s.incomeMult, startCash = s.cash, maxTowers = Config.towerLimit(1, s.party), mode = s.mode })
-			Mods.reset()
-			Core.reset()
-			Draft.reset()
-			Hero.reset()
-			NPC.deploy()
-			enterPrep()
-		end
+		if isHost(p) and s.phase == "Lobby" then startMatch() end
 	elseif t == "nextWave" then
 		if isHost(p) and s.phase == "Preparation" then
 			local EC = Config.FUN.earlyCall -- unused prep time (in game seconds) becomes team cash
@@ -2422,7 +2698,7 @@ function Match.request(p, d)
 	elseif heroOk and (t == "attack" or t == "bash" or t == "cry" or t == "mode" or t == "mount" or t == "charge") then
 		Hero.request(p, d)
 	elseif t == "admin" then
-		local ok, msg = Profile.admin(p, d.cmd, d.userId)
+		local _ok, msg = Profile.admin(p, d.cmd, d.userId)
 		remotes.Fx:FireClient(p, "toast", msg)
 	elseif t == "felt" then -- one-tap "how did that feel" survey (data collector)
 		if table.find({ "bored", "right", "stressed", "unfair" }, d.v) and type(d.at) == "string" then
@@ -2434,16 +2710,35 @@ function Match.request(p, d)
 		local dev = Analytics.cleanDevice(d.dev)
 		if dev and not devices[p.UserId] then dev.uid = p.UserId; devices[p.UserId] = dev end
 	elseif t == "feedback" then
-		local ok, msg = Alpha.feedback(p, d.text, { phase = s.phase, wave = s.wave, cores = s.cores, cash = s.cash })
+		local _ok, msg = Alpha.feedback(p, d.text, { phase = s.phase, wave = s.wave, cores = M.cores - Core.lost, cash = s.cash })
 		remotes.Fx:FireClient(p, "toast", msg)
 	elseif t == "leave" then
 		if s.phase == "Victory" or s.phase == "Defeat" then
 			if Handoff.returnToKingdom({ p }) then remotes.Fx:FireClient(p, "toast", "Returning to the Kingdom...") end
 		end
+	elseif t == "secondWind" then -- a holder arms (or disarms) the team's one Second Wind, lobby only
+		local prof = Profile.loaded[p.UserId]
+		if s.phase ~= "Lobby" or not Config.SECOND_WIND.enabled then
+			reply(p, false, "Second Wind can only be brought from the lobby")
+		elseif s.swBy == p.UserId then
+			s.swBy = nil
+		elseif s.swBy then
+			reply(p, false, "Your team already brings a Second Wind")
+		elseif not prof or (prof.items.secondWind or 0) < 1 then
+			reply(p, false, "You have no Second Wind")
+		else
+			s.swBy = p.UserId
+			remotes.Fx:FireAllClients("toast", `{p.DisplayName} brings a Second Wind (used only if the boss would win)`)
+		end
 	elseif t == "setMode" then
 		if isHost(p) and s.phase == "Lobby" and type(d.mode) == "string" and Config.MODES[d.mode] then s.mode = d.mode end
-	elseif t == "restart" then
-		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then reset() end
+	elseif t == "restart" then -- host: Play again = one tap to a new match (new wave roll); lobby = true goes back to the lobby (change mode)
+		if isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then
+			reset()
+			if d.lobby ~= true then startMatch() end
+		end
+	elseif t == "ready" then -- non-host: "Ready for rematch" (shown to the host as n/m ready)
+		if not isHost(p) and (s.phase == "Victory" or s.phase == "Defeat") then s.ready[p.UserId] = not s.ready[p.UserId] end
 	end
 end
 return Match
@@ -2571,7 +2866,9 @@ local function default()
 	for _, r in Config.RESOURCES do res[r] = 0 end
 	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, bestEndlessWave = 0, recentMatchIds = {}, txIds = {}, ledger = {}, treasury = { claims = 0, lastDay = -1, history = {} },
 		kingdom = { buildings = {}, lastSettle = 0, frac = {} }, daily = { day = -1, matches = 0 }, stats = { firstSeen = 0, lastSeen = 0, sessions = 0, days = 0 }, paidAt = {}, flags = {}, frozen = false, lock = nil,
-		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default } } -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default }, -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		seen = {}, intro = {}, -- enemies met (preview NEW tag) and intro cards shown (ART-61/62); not economy fields
+		items = { secondWind = 0 }, milestones = {} } -- saved items (Second Wind) change only through Profile.item
 end
 
 local function retry(fn)
@@ -2614,7 +2911,18 @@ function Profile.load(player: Player)
 	for _, r in Config.RESOURCES do if got.resources[r] == nil then got.resources[r] = 0 end end
 	-- Town Hall tiers: every town starts with a free Town Hall (old saves at 0 are lifted; never lowered)
 	if (got.kingdom.buildings.TownHall or 0) < Config.TOWNHALL_START then got.kingdom.buildings.TownHall = Config.TOWNHALL_START end
+	if type(got.items) ~= "table" then got.items = { secondWind = 0 } end
+	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
+	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
+	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
+	local here = false
+	for _, pl in Players:GetPlayers() do if pl == player then here = true end end
+	if not here then
+		Profile.release(player)
+		return nil
+	end
 	return got
 end
 
@@ -2648,6 +2956,45 @@ function Profile.apply(userId: number, delta: { [string]: number }, reason: stri
 	return true, nil
 end
 
+--- The single door for saved items (Second Wind). Idempotent by txId, clamped to [0, cap], journaled like resources.
+--- Returns ok, reason. Mirrors the count to the player's "SecondWind" attribute (display only).
+function Profile.item(userId: number, id: string, delta: number, reason: string, txId: string?): (boolean, string?)
+	local p = Profile.loaded[userId]
+	if not p then return false, "No profile" end
+	if id ~= "secondWind" or type(delta) ~= "number" or delta ~= delta or delta % 1 ~= 0 then return false, "Bad item" end
+	if txId and table.find(p.txIds, txId) then return false, "Duplicate transaction" end
+	local have = p.items[id] or 0
+	if have + delta < 0 then return false, "None left" end
+	local new = math.min(have + delta, Config.SECOND_WIND.cap)
+	if new == have then return false, "At cap" end
+	p.items[id] = new
+	if txId then
+		table.insert(p.txIds, txId)
+		if #p.txIds > 200 then table.remove(p.txIds, 1) end
+	end
+	table.insert(p.ledger, { t = os.time(), reason = reason, tx = txId, item = id, n = new - have })
+	if #p.ledger > 100 then table.remove(p.ledger, 1) end
+	for _, pl in Players:GetPlayers() do
+		if pl.UserId == userId then pcall(function() pl:SetAttribute("SecondWind", new) end) end
+	end
+	return true, nil
+end
+
+--- Milestone check after a paid win (Second Wind earn rules). Returns the list of milestone names that paid out.
+local function milestones(userId: number, p, info): { string }
+	local SW, out = Config.SECOND_WIND, {}
+	if not SW.enabled then return out end
+	local function try(key)
+		if p.milestones[key] then return end
+		if Profile.item(userId, "secondWind", 1, "milestone " .. key, "sw:" .. key) then table.insert(out, key) end
+		p.milestones[key] = true -- even at cap: a milestone pays once, ever
+	end
+	try("firstWin_" .. tostring(info.difficulty or Config.MATCH_DIFFICULTY))
+	if info.flawless then try("firstFlawless") end
+	if SW.everyWins > 0 and p.wins % SW.everyWins == 0 then try("wins" .. p.wins) end
+	return out
+end
+
 --- Exact undo of one applied tx (used when the save that should persist it fails). Removes exactly what was APPLIED
 --- (after hard-cap clamping), drops its ledger entry and txId so a retry works. No new txId, so repeated failures stay exact.
 function Profile.undo(userId: number, txId: string): boolean
@@ -2656,7 +3003,8 @@ function Profile.undo(userId: number, txId: string): boolean
 	for i = #p.ledger, 1, -1 do
 		local e = p.ledger[i]
 		if e.tx == txId then
-			for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end
+			if e.d then for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end end
+			if e.item then p.items[e.item] = math.max(0, (p.items[e.item] or 0) - e.n) end
 			table.remove(p.ledger, i)
 			local ti = table.find(p.txIds, txId)
 			if ti then table.remove(p.txIds, ti) end
@@ -2714,12 +3062,17 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
-	if won then p.wins += 1 end
+	local earned = {}
+	if won then
+		p.wins += 1
+		p.milestones = p.milestones or {}
+		earned = milestones(userId, p, info or {})
+	end
 	if info and info.mode == "Endless" then p.bestEndlessWave = math.max(p.bestEndlessWave or 0, info.wavesCleared or 0) end
 	table.insert(p.recentMatchIds, matchId)
 	if #p.recentMatchIds > 100 then table.remove(p.recentMatchIds, 1) end
 	task.spawn(Profile.saveId, userId) -- persist now: a server crash after paying must not lose the reward
-	return true
+	return true, nil, earned
 end
 
 --- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).
@@ -2760,7 +3113,15 @@ function Profile.init(manualRelease: boolean?)
 	Players.PlayerAdded:Connect(function(pl) task.spawn(Profile.load, pl) end)
 	for _, pl in Players:GetPlayers() do task.spawn(Profile.load, pl) end
 	if not manualRelease then Players.PlayerRemoving:Connect(Profile.release) end -- Kingdom releases itself after settling
-	game:BindToClose(function() for _, pl in Players:GetPlayers() do Profile.release(pl) end end)
+	game:BindToClose(function() -- release everyone in parallel: shutdown gives ~30 s, and each release may retry with backoff
+		local left = 0
+		for _, pl in Players:GetPlayers() do
+			left += 1
+			task.spawn(function() pcall(Profile.release, pl); left -= 1 end)
+		end
+		local waited = 0
+		while left > 0 and waited < 25 do task.wait(0.5); waited += 0.5 end
+	end)
 	task.spawn(function() -- heartbeat: autosave, which also rewrites the lock time IN THE STORE so other servers see this one is alive
 		while true do
 			task.wait(HEARTBEAT)
@@ -2849,7 +3210,7 @@ local function runLine(result: string, reason: string)
 	local c = m.context or {}
 	logLine("V1Run", { mid = m.matchId, at = m.startedAt, party = m.partySize, result = result, reason = reason, dur = math.round(os.clock() - m.t0),
 		waves = #m.waves, leaks = m.leaks, peak = m.peakEnemies, build = c.build, hp = c.hpMult, cash0 = c.startCash, coresLeft = c.coresLeft,
-		cashLeft = c.cashLeft, counts = m.counts, leakBy = m.leakBy, mix = (function() local o = {} for k, v in m.byTower do o[k] = v.built end return o end)() })
+		cashLeft = c.cashLeft, counts = m.counts, leakBy = m.leakBy, mix = (function() local o = {}; for k, v in m.byTower do o[k] = v.built end; return o end)() })
 end
 
 local function fresh()
@@ -3136,6 +3497,7 @@ end
 
 local function find(id)
 	for i, t in TowerService.towers do if t.id == id then return t, i end end
+	return nil, nil
 end
 
 function TowerService.upgrade(userId: number, id: number, spend, perkId)
@@ -3247,7 +3609,7 @@ local function fire(t, target, now)
 		hit(t, target, dmg)
 		local exec = pget(t, "execute")
 		if exec and not target.dead and not target.def.boss and target.hp / target.maxHp < exec then
-			hit(t, target, target.hp + target.def.armour + (target.armourAdd or 0) + 1)
+			hit(t, target, target.hp + EnemyService.armour(target) + 1)
 		end
 		local pierce, pp = pget(t, "pierce")
 		if pierce then
@@ -3399,7 +3761,7 @@ function Treasury.claim(player: Player): (boolean, string?, number?)
 	return true, nil, idx
 end
 return Treasury
-]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000028"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000027"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000029"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000028"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001E"><Properties><string name="Name">V1Client</string></Properties><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">CameraController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Default Roblox camera = third person. Custom (Scriptable) only for tactical overview + blends.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -3673,6 +4035,7 @@ end
 function Hud.new(cb)
 	local g = Instance.new("ScreenGui")
 	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "MatchHudGui", false, true, 1
+	pcall(function() g.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets end) -- keep clear of phone notches (ART-60 Q3)
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local self = { gui = g, last = nil, selected = nil, buttons = {} }
 
@@ -3725,13 +4088,16 @@ function Hud.new(cb)
 	self.host.AnchorPoint = Vector2.new(1, 1)
 	self.mode = button(g, "Mode", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -138), function() if cb.onMode then cb.onMode() end end)
 	self.mode.AnchorPoint = Vector2.new(1, 1)
+	-- Second Wind (lobby only): holders bring the team's one revive to the match
+	self.swBtn = button(g, "Second Wind", UDim2.fromOffset(230, 44), UDim2.new(1, -12, 1, -188), function() if cb.onSecondWind then cb.onSecondWind() end end)
+	self.swBtn.AnchorPoint, self.swBtn.Visible = Vector2.new(1, 1), false
 	self.speed = button(g, "Speed 1x", UDim2.fromOffset(110, 44), UDim2.new(1, -12, 1, -138), function() cb.onSpeed() end)
 	self.speed.AnchorPoint = Vector2.new(1, 1)
 	-- Wave Dare (Preparation only): host taps to accept/decline; others see the offer
 	self.dare = button(g, "Dare", UDim2.fromOffset(300, 44), UDim2.new(1, -12, 1, -138), function() if cb.onDare then cb.onDare() end end)
 	self.dare.AnchorPoint, self.dare.Visible = Vector2.new(1, 1), false
 	self.dare.TextScaled, self.dare.TextSize, self.dare.TextWrapped = false, 14, true
-	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 40), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
+	self.cam = button(g, "Camera (Tab)", UDim2.fromOffset(190, 44), UDim2.new(1, -12, 0, 8), function() cb.onCamera() end)
 	self.cam.AnchorPoint = Vector2.new(1, 0)
 
 	local panel = Instance.new("Frame")
@@ -3772,6 +4138,46 @@ function Hud.new(cb)
 
 	self.toastL = label(g, "", UDim2.fromOffset(380, 36), UDim2.new(0.5, 0, 0, 116))
 	self.toastL.AnchorPoint, self.toastL.Visible = Vector2.new(0.5, 0), false
+	-- Top banner (ART-60 section 0): one at a time, priority 1 core stolen > 2 burst > 3 intro card; a lower one waits its turn
+	local bn = label(g, "", UDim2.fromOffset(460, 44), UDim2.new(0.5, 0, 0, 156))
+	bn.AnchorPoint, bn.Visible, bn.TextScaled = Vector2.new(0.5, 0), false, true
+	Instance.new("UITextSizeConstraint", bn).MaxTextSize = 26
+	self.bannerL = bn
+	-- Wave preview card (ART-62): chip on phones (expanded in Preparation), always-open column on tablets
+	local pv = Instance.new("TextButton")
+	pv.Size, pv.Position, pv.AnchorPoint, pv.BackgroundColor3, pv.AutoButtonColor = UDim2.fromOffset(280, 60), UDim2.new(1, -12, 0, 56), Vector2.new(1, 0), BG, false
+	pv.Text, pv.Visible = "", false
+	pv.Parent = g
+	corner(pv)
+	self.preview = pv
+	local pvt = Instance.new("TextLabel")
+	pvt.Size, pvt.Position, pvt.BackgroundTransparency, pvt.TextColor3, pvt.Font = UDim2.new(1, -12, 0, 26), UDim2.fromOffset(8, 4), 1, FG, Enum.Font.GothamBlack
+	pvt.TextScaled, pvt.TextXAlignment = true, Enum.TextXAlignment.Left
+	pvt.Parent = pv
+	self.previewTitle = pvt
+	self.previewRows = {}
+	for i = 1, 4 do
+		local row = Instance.new("Frame")
+		row.Size, row.Position, row.BackgroundTransparency = UDim2.new(1, -12, 0, 40), UDim2.fromOffset(6, 32 + (i - 1) * 44), 1
+		row.Parent = pv
+		local icon = Instance.new("Frame") -- placeholder head icon: the enemy's own colour (ART-15 silhouettes not made yet)
+		icon.Name, icon.Size, icon.Position = "Icon", UDim2.fromOffset(36, 36), UDim2.fromOffset(0, 2)
+		icon.Parent = row
+		corner(icon)
+		local tx = Instance.new("TextLabel")
+		tx.Name, tx.Size, tx.Position, tx.BackgroundTransparency, tx.TextColor3 = "Text", UDim2.new(1, -44, 1, 0), UDim2.fromOffset(44, 0), 1, FG
+		tx.Font, tx.TextScaled, tx.TextXAlignment, tx.RichText = Enum.Font.GothamBold, true, Enum.TextXAlignment.Left, true
+		Instance.new("UITextSizeConstraint", tx).MaxTextSize = 20
+		tx.Parent = row
+		self.previewRows[i] = row
+	end
+	self.previewOpenUntil = 0
+	pv.Activated:Connect(function() self.previewOpenUntil = if self.previewOpenUntil > os.clock() then 0 else os.clock() + 4; self:renderPreview() end)
+	-- Last stand (ART-64): gold outline on the cores pill that pulses every 2 s
+	local stroke = Instance.new("UIStroke")
+	stroke.Color, stroke.Thickness, stroke.Enabled = Color3.fromRGB(255, 214, 120), 3, false
+	stroke.Parent = self.cores
+	self.coresStroke = stroke
 	if Config.ASSETS.logo ~= "" then -- lobby/menu logo, shown only before the match starts
 		local logo = Instance.new("ImageLabel")
 		logo.Name, logo.Image, logo.BackgroundTransparency = "Logo", Config.ASSETS.logo, 1
@@ -3796,25 +4202,69 @@ function Hud.new(cb)
 	end
 	self.myVote = nil
 	local rp = Instance.new("TextLabel")
-	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(520, 320), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.Size, rp.Position, rp.AnchorPoint, rp.BackgroundColor3 = UDim2.fromOffset(600, 500), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), BG
+	rp.TextWrapped = true
 	rp.TextColor3, rp.TextSize, rp.Font, rp.RichText = FG, 16, Enum.Font.Gotham, true
 	rp.TextXAlignment, rp.TextYAlignment, rp.Visible = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false
 	rp.Parent = g
 	corner(rp)
-	Instance.new("UIPadding", rp).PaddingLeft = UDim.new(0, 14)
+	local pad = Instance.new("UIPadding", rp)
+	pad.PaddingLeft, pad.PaddingRight, pad.PaddingTop = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 92)
 	self.results = rp
+	-- Fit the results card on short phone screens (landscape ~375 pt tall): scale the whole card, never below 0.7
+	local rs = Instance.new("UIScale")
+	rs.Parent = rp
+	local function fit()
+		local h = g.AbsoluteSize.Y
+		rs.Scale = if h > 0 then math.clamp((h - 24) / 500, 0.7, 1) else 1
+	end
+	g:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	-- ART-63 layout: outcome title, then the Next goal strip (the most important line), stats, buttons in the thumb zone
+	local rt = Instance.new("TextLabel")
+	rt.Size, rt.Position, rt.BackgroundTransparency, rt.Font, rt.TextScaled = UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, -84), 1, Enum.Font.GothamBlack, true
+	rt.TextColor3 = FG
+	rt.Parent = rp
+	self.resTitle = rt
+	local gs = Instance.new("TextLabel")
+	gs.Size, gs.Position, gs.BackgroundColor3, gs.TextColor3 = UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, -40), Color3.fromRGB(255, 214, 120), Color3.fromRGB(40, 30, 10)
+	gs.Font, gs.TextScaled = Enum.Font.GothamBold, true
+	Instance.new("UITextSizeConstraint", gs).MaxTextSize = 22
+	gs.Parent = rp
+	corner(gs)
+	self.resGoal = gs
 	-- Warning when this player's progress cannot be saved (temporary profile). Hidden unless the server says so.
-	local us = label(g, "PROGRESS NOT SAVED: saving is unavailable right now. Rewards from this match will not be kept.", UDim2.fromOffset(300, 48), UDim2.new(0, 12, 0, 136))
+	local us = label(g, "PROGRESS NOT SAVED: saving is unavailable right now. Rewards from this match will not be kept.", UDim2.fromOffset(300, 48), UDim2.new(0, 12, 0, 146))
 	us.BackgroundColor3, us.BackgroundTransparency, us.TextWrapped, us.Visible = Color3.fromRGB(150, 40, 40), 0.1, true, false
 	self.unsavedL = us
 	-- Alpha: build stamp + feedback box
 	local stamp = label(g, Config.ALPHA.build, UDim2.fromOffset(200, 22), UDim2.new(0, 12, 1, -28))
 	stamp.TextScaled, stamp.TextSize, stamp.BackgroundTransparency, stamp.TextXAlignment = false, 10, 0.5, Enum.TextXAlignment.Left
 	stamp.TextTransparency = 0.2
-	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 32), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
+	local fbBtn = button(g, "Feedback", UDim2.fromOffset(110, 44), UDim2.new(0, 12, 0, 96), function() self.fb.Visible = not self.fb.Visible end)
 	fbBtn.TextScaled, fbBtn.TextSize = false, 15
+	-- Settings (accessibility, ART-60 section 0 / gap list 24): Reduce Effects and Vibration. Local player attributes, read by Signals.
+	local lp = Players.LocalPlayer
+	if lp:GetAttribute("ReduceEffects") == nil then lp:SetAttribute("ReduceEffects", Config.UI.reduceEffects) end
+	if lp:GetAttribute("Vibration") == nil then lp:SetAttribute("Vibration", true) end
+	local sp = Instance.new("Frame")
+	sp.Size, sp.Position, sp.BackgroundColor3, sp.Visible = UDim2.fromOffset(240, 112), UDim2.new(0, 128, 0, 146), BG, false
+	sp.Parent = g
+	corner(sp)
+	local function toggle(y, name, attr)
+		local b
+		b = button(sp, "", UDim2.new(1, -12, 0, 48), UDim2.fromOffset(6, y), function()
+			lp:SetAttribute(attr, not lp:GetAttribute(attr))
+			b.Text = `{name}: {if lp:GetAttribute(attr) then "ON" else "OFF"}`
+		end)
+		b.Text, b.TextScaled, b.TextSize = `{name}: {if lp:GetAttribute(attr) then "ON" else "OFF"}`, false, 16
+	end
+	toggle(6, "Reduce effects", "ReduceEffects")
+	toggle(58, "Vibration", "Vibration")
+	local setBtn = button(g, "Settings", UDim2.fromOffset(110, 44), UDim2.new(0, 128, 0, 96), function() sp.Visible = not sp.Visible end)
+	setBtn.TextScaled, setBtn.TextSize = false, 15
 	local fb = Instance.new("Frame")
-	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 134), BG, false
+	fb.Size, fb.Position, fb.BackgroundColor3, fb.Visible = UDim2.fromOffset(340, 150), UDim2.new(0, 12, 0, 146), BG, false
 	fb.Parent = g
 	corner(fb)
 	self.fb = fb
@@ -3827,8 +4277,13 @@ function Hud.new(cb)
 	button(fb, "Send", UDim2.fromOffset(140, 40), UDim2.fromOffset(8, 100), function()
 		if box.Text ~= "" then cb.onFeedback(box.Text); box.Text = ""; fb.Visible = false end
 	end).TextScaled = false
-	self.leave = button(rp, "Back to Kingdom", UDim2.fromOffset(190, 40), UDim2.new(1, -204, 1, -50), function() cb.onLeave() end)
-	self.leave.Visible = Config.PLACES.enabled
+	-- Left: Kingdom (non-host, places live) or Lobby (host: change mode). Right: Play again (host) / Ready for rematch (others).
+	self.leave = button(rp, "Back to Kingdom", UDim2.fromOffset(180, 56), UDim2.new(0, 0, 1, -16), function()
+		if self.leaveIsLobby then cb.onLobby() else cb.onLeave() end
+	end)
+	self.leave.AnchorPoint = Vector2.new(0, 1)
+	self.again = button(rp, "Play again", UDim2.fromOffset(220, 64), UDim2.new(1, 0, 1, -16), function() cb.onAgain() end)
+	self.again.AnchorPoint, self.again.BackgroundColor3 = Vector2.new(1, 1), Color3.fromRGB(60, 150, 80)
 	self.cb = cb
 	return setmetatable(self, { __index = Hud })
 end
@@ -3840,6 +4295,85 @@ function Hud:toast(text: string)
 	local stamp = os.clock()
 	self.toastStamp = stamp
 	task.delay(2, function() if self.toastStamp == stamp then self.toastL.Visible = false end end)
+end
+
+--- Top banner with priority (1 = most important). A lower-priority banner never covers a higher one; it waits (one slot).
+function Hud:banner(text: string, priority: number, seconds: number, colors)
+	local now = os.clock()
+	if self.bannerUntil and now < self.bannerUntil and priority > self.bannerPri then
+		self.bannerQueued = { text, priority, seconds, colors }
+		return
+	end
+	local l = self.bannerL
+	l.Text, l.Visible = text, true
+	l.BackgroundColor3 = colors and colors.bg or Color3.fromRGB(34, 40, 74)
+	l.TextColor3 = colors and colors.fg or Color3.fromRGB(255, 248, 230)
+	self.bannerPri, self.bannerUntil = priority, now + seconds
+	local stamp = now
+	self.bannerStamp = stamp
+	task.delay(seconds, function()
+		if self.bannerStamp ~= stamp then return end
+		l.Visible, self.bannerUntil = false, nil
+		local q = self.bannerQueued
+		self.bannerQueued = nil
+		if q then self:banner(q[1], q[2], q[3], q[4]) end
+	end)
+end
+
+--- Phone vs tablet by the absolute screen size (ART-62: short side >= 600 = tablet column).
+function Hud:isTablet(): boolean
+	local vs = self.gui.AbsoluteSize
+	return math.min(vs.X, vs.Y) >= 600
+end
+
+function Hud:renderPreview()
+	local st, pv = self.last, self.preview
+	local data = st and st.preview
+	local p = st and st.phase
+	if not data or not (p == "Preparation" or p == "WaveActive") then pv.Visible = false; return end
+	pv.Visible = true
+	local seen = {}
+	for k in string.gmatch(Players.LocalPlayer:GetAttribute("SeenEnemies") or "", "[^,]+") do seen[k] = true end
+	local open = self:isTablet() or p == "Preparation" or os.clock() < self.previewOpenUntil
+	local rows = data.rows
+	self.previewTitle.Text = if open then `NEXT: WAVE {data.wave}` .. (if data.boss then "  (BOSS)" else "") else `NEXT ▸`
+	for i, row in self.previewRows do
+		local r = rows[i]
+		row.Visible = open and r ~= nil
+		if r and open then
+			local def = Config.ENEMIES[r.type]
+			row.Icon.BackgroundColor3 = def.color
+			row.Icon.Size = if r.boss then UDim2.fromOffset(40, 40) else UDim2.fromOffset(36, 36)
+			local tags = (if not seen[r.type] then "  <font color=\"#FFD678\"><b>NEW</b></font>" else "") .. (if r.burst then "  <font color=\"#FF5A4E\"><b>BURST</b></font>" else "") .. (if r.boss then "  <font color=\"#FF5A4E\"><b>BOSS</b></font>" else "")
+			row.Text.Text = `{def.lore or r.type}  x{r.count}{tags}`
+		end
+	end
+	local shown = math.min(#rows, 4)
+	if open and #rows > 4 then self.previewTitle.Text ..= `  (+{#rows - 4} more)` end
+	if not open then -- collapsed chip: counts only
+		local parts = {}
+		for i = 1, math.min(#rows, 4) do table.insert(parts, `{rows[i].count} {Config.ENEMIES[rows[i].type].lore or rows[i].type}`) end
+		self.previewTitle.Text = "NEXT: " .. table.concat(parts, ", ")
+	end
+	pv.Size = if open then UDim2.fromOffset(280, 36 + shown * 44) else UDim2.fromOffset(280, 44)
+	pv.Position = UDim2.new(1, -12, 0, 56)
+end
+
+--- ART-64: cores pill outline pulse while the last stand lasts.
+function Hud:lastStand(on: boolean)
+	local sk = self.coresStroke
+	if on == (self.lastStandOn == true) then return end
+	self.lastStandOn = on
+	sk.Enabled = on
+	if on then
+		task.spawn(function()
+			while self.lastStandOn do
+				sk.Transparency = 0
+				game:GetService("TweenService"):Create(sk, TweenInfo.new(2), { Transparency = 0.8 }):Play()
+				task.wait(2)
+			end
+		end)
+	end
 end
 
 function Hud:setPlacing(defId)
@@ -3933,7 +4467,18 @@ end
 function Hud:setState(st)
 	self.last = st
 	if self.logo then self.logo.Visible = st.phase == "Lobby" end
-	self.cores.Text = `Cores {st.cores}/{st.maxCores}`
+	self.cores.Text = `Cores {st.cores}/{st.maxCores}` .. (if st.sw and not st.sw.used and st.phase ~= "Lobby" then " +SW" else "")
+	local mySw = Players.LocalPlayer:GetAttribute("SecondWind") or 0
+	local swBy = st.sw and st.sw.by
+	self.swBtn.Visible = Config.SECOND_WIND.enabled and st.phase == "Lobby" and (mySw > 0 or swBy ~= nil)
+	if swBy == Players.LocalPlayer.UserId then
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = "Second Wind: BROUGHT (tap to keep it)", Color3.fromRGB(150, 110, 40)
+	elseif swBy then
+		local who = Players:GetPlayerByUserId(swBy)
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = `Second Wind brought by {who and who.DisplayName or "a teammate"}`, BG
+	else
+		self.swBtn.Text, self.swBtn.BackgroundColor3 = `Bring Second Wind ({mySw})`, BG
+	end
 	self.cash.Text = `Cash {st.cash}`
 	self.towers.Text = `Towers {st.towers}/{st.maxTowers}`
 	self.towers.TextColor3 = if st.towers >= st.maxTowers then Color3.fromRGB(255, 120, 120) else Color3.fromRGB(200, 230, 200)
@@ -3950,15 +4495,9 @@ function Hud:setState(st)
 		elseif p == "Draft" then "Vote for a team upgrade"
 		elseif p == "Victory" then "Victory!" else "Defeat"
 	self.hint.BackgroundColor3 = if st.carriers > 0 then Color3.fromRGB(150, 40, 40) else BG
-	if p == "Preparation" and st.wave > 0 then -- what is coming (fixed template counts; the Wave Director may shift them by ~5%)
-		local parts = {}
-		for _, grp in Config.waveGroups(st.wave) do
-			local def = Config.ENEMIES[grp[1]]
-			table.insert(parts, `{grp[2]} {def.lore or grp[1]}{if def.boss then " (BOSS)" else ""}`)
-		end
-		self.sub.Text, self.sub.Visible = "Next: " .. table.concat(parts, ", "), true
-		self.sub.TextColor3 = Color3.fromRGB(220, 220, 255)
-	elseif p == "WaveActive" and st.daring and (st.combo or 0) < 3 then
+	self:renderPreview() -- ART-62 card replaces the old one-line "Next:" preview (server sends the rolled counts)
+	self:lastStand(Config.LAST_STAND.enabled and p == "WaveActive" and st.cores <= Config.LAST_STAND.cores)
+	if p == "WaveActive" and st.daring and (st.combo or 0) < 3 then
 		self.sub.Text, self.sub.Visible = `DARE ACTIVE: {st.daring}`, true
 		self.sub.TextColor3 = Color3.fromRGB(255, 150, 90)
 	elseif p == "WaveActive" and (st.combo or 0) >= 3 then
@@ -3970,8 +4509,8 @@ function Hud:setState(st)
 	self:markUpgradable(st.cash)
 	self:tutorial(st)
 	self:feltCheck(st)
-	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation" or p == "Victory" or p == "Defeat")
-	self.host.Text = if p == "Lobby" then "Start Match" elseif p == "Preparation" then (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave") else "Restart"
+	self.host.Visible = isHost and (p == "Lobby" or p == "Preparation") -- results have their own Play again button (ART-63)
+	self.host.Text = if p == "Lobby" then "Start Match" else (if (st.earlyBonus or 0) > 0 then `Start Wave (+{st.earlyBonus})` else "Start Wave")
 	local md = Config.MODES[st.mode or Config.DEFAULT_MODE]
 	self.mode.Visible = p == "Lobby"
 	self.mode.Text = if isHost then `{md.label}  (tap to change)` else md.label
@@ -4004,7 +4543,19 @@ function Hud:setState(st)
 	self.unsavedL.Visible = unsaved and r == nil
 	self.results.Visible = r ~= nil
 	if r then
-		local lines = { `<b>{if st.mode == "Endless" then `ENDLESS: reached wave {r.wavesCleared}` elseif p == "Victory" then "VICTORY" else "DEFEAT: " .. st.reason}</b>   Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
+		self.resTitle.Text = if st.mode == "Endless" then `ENDLESS: reached wave {r.wavesCleared}` elseif p == "Victory" then "VICTORY" else "DEFEAT" .. (if st.reason ~= "" then ": " .. st.reason else "")
+		self.resTitle.TextColor3 = if p == "Victory" or (st.mode == "Endless" and r.wavesCleared >= 10) then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(255, 90, 78)
+		self.resGoal.Text = (r.goals and r.goals[tostring(Players.LocalPlayer.UserId)]) or r.goal or ""
+		local rd = st.ready
+		if isHost then
+			self.again.Text = if rd and rd.of > 0 then `Play again ({rd.n}/{rd.of} ready)` else "Play again"
+		else
+			self.again.Text = if self.readySent then "Ready! Waiting for host" else "Ready for rematch"
+		end
+		self.leaveIsLobby = isHost
+		self.leave.Text = if isHost then "Lobby" else "Back to Kingdom"
+		self.leave.Visible = isHost or Config.PLACES.enabled
+		local lines = { `Waves cleared {r.wavesCleared}/{st.waves}   Cores left {r.coresLeft}/{st.maxCores}`, "" }
 		if unsaved then table.insert(lines, `<font color="#ff7070"><b>NOT SAVED:</b> saving was unavailable, so your rewards from this match will not be kept.</font>`); table.insert(lines, "") end
 		for _, pl in r.players do
 			table.insert(lines, `<b>{pl.name}</b>  {pl.share}% contribution`)
@@ -4013,9 +4564,11 @@ function Hud:setState(st)
 		end
 		table.insert(lines, "")
 		if r.bestCombo then table.insert(lines, `Best combo x{r.bestCombo} (+{r.comboCash} cash)   Early calls +{r.earlyCash}   Gilded caught {r.gildedKills}   Dares {r.daresTaken or 0} ({r.daresFlawless or 0} flawless)`); table.insert(lines, "") end
+		if st.sw and st.sw.used then table.insert(lines, "Second Wind was used this match."); table.insert(lines, "") end
 		if r.tip then table.insert(lines, "Tip: " .. r.tip); table.insert(lines, "") end
-		table.insert(lines, r.goal)
 		self.results.Text = table.concat(lines, "\n")
+	else
+		self.readySent = nil
 	end
 	if r then self.toastL.Visible = false end
 end
@@ -4080,6 +4633,21 @@ local TweenService = game:GetService("TweenService")
 
 local Juice = {}
 
+--- Per-second token budget for cosmetic effects (Config.FX_BUDGET). Returns false when this kind is over budget right now.
+local buckets = {}
+function Juice.allow(kind: string): boolean
+	local cap = require(game:GetService("ReplicatedStorage").V1.Config).FX_BUDGET[kind]
+	if not cap then return true end
+	local now = os.clock()
+	local b = buckets[kind]
+	if not b then b = { tokens = cap, t = now }; buckets[kind] = b end
+	b.tokens = math.min(cap, b.tokens + (now - b.t) * cap)
+	b.t = now
+	if b.tokens < 1 then return false end
+	b.tokens -= 1
+	return true
+end
+
 local function makeBar(part: BasePart)
 	if part:FindFirstChild("HpBar") then return end
 	local boss = part.Size.Y >= 9
@@ -4132,6 +4700,7 @@ end
 
 --- Quick expanding ring where something died.
 function Juice.burst(pos: Vector3, color: Color3, size: number)
+	if not Juice.allow("bursts") then return end
 	local p = Instance.new("Part")
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
 	p.Shape, p.Material, p.Color, p.Transparency = Enum.PartType.Ball, Enum.Material.Neon, color, 0.2
@@ -4174,6 +4743,7 @@ local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
 local HeroControls = require(script.Parent:WaitForChild("HeroControls"))
 local Juice = require(script.Parent:WaitForChild("Juice"))
+local Signals = require(script.Parent:WaitForChild("Signals"))
 require(script.Parent:WaitForChild("DebugOverlay")).start()
 -- Declutter: the default chat window and backpack overlap the match HUD.
 pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false) end)
@@ -4218,6 +4788,13 @@ hud = Hud.new({
 		local p = hud.last and hud.last.phase
 		send({ type = if p == "Lobby" then "start" elseif p == "Preparation" then "nextWave" else "restart" })
 	end,
+	onAgain = function() -- ART-63: host = one-tap new match; others = toggle "Ready for rematch"
+		local st = hud.last
+		if st and st.hostId == player.UserId then send({ type = "restart" })
+		else hud.readySent = not hud.readySent; send({ type = "ready" }) end
+	end,
+	onLobby = function() send({ type = "restart", lobby = true }) end,
+	onSecondWind = function() send({ type = "secondWind" }) end,
 	onMode = function()
 		local cur = hud.last and hud.last.mode or Config.DEFAULT_MODE
 		local i = table.find(Config.MODE_ORDER, cur) or 1
@@ -4245,7 +4822,11 @@ ContextActionService:BindAction("V1Overdrive", function(_, st)
 	return Enum.ContextActionResult.Pass
 end, false, Enum.KeyCode.Q)
 local onHeroFx = HeroControls.start(send)
-remotes.State.OnClientEvent:Connect(function(st) hud:setState(st) end)
+Signals.start(hud, Juice)
+remotes.State.OnClientEvent:Connect(function(st)
+	hud:setState(st)
+	Signals.lastStand(Config.LAST_STAND.enabled and st.phase == "WaveActive" and st.cores <= Config.LAST_STAND.cores)
+end)
 
 ContextActionService:BindAction("V1ToggleCamera", function(_, state)
 	if state == Enum.UserInputState.Begin then CameraController.toggle(); hud:setCameraText(CameraController.isTactical()) end
@@ -4369,10 +4950,15 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 	if kind == "toast" then
 		hud:toast(a)
 		local low = string.lower(a)
+		if string.find(low, "stolen") then hud:banner(string.upper(a), 1, 3, { bg = Color3.fromRGB(150, 40, 40) }) end -- priority 1
 		if string.find(low, "stolen") or string.find(low, "core lost") or string.find(low, "boss wave") or string.find(low, "siege breaker") then Juice.sfx("alarm")
 		elseif string.find(low, "cleared") or string.find(low, "gilded") or string.find(low, "recovered") or string.find(low, "early call") or string.find(low, "dare accepted") then Juice.sfx("reward") end
 		return
 	end
+	if kind == "burstWarn" then Signals.burst(a, b); return end -- a = spawn point, b = { enemy, lore, count, spawnAt }
+	if kind == "intro" then Signals.intro(a, b); return end -- a = enemy id, b = name card text or nil
+	if kind == "hit" then Signals.hit(a, b, color); return end -- a = pos, b = damage, color = true when armour cut it
+	if kind == "crack" then Signals.crack(a); return end
 	if kind == "combo" then hud:combo(a, b); Juice.sfx("reward"); return end -- a = combo count, b = cash bonus
 	if kind == "pop" then -- kill: a = position, b = text, color = tint, radius = burst size
 		Juice.sfx(if string.sub(b, 1, 1) == "+" then "kill" elseif b == "SHATTER" then "frost" else "reward")
@@ -4395,6 +4981,7 @@ remotes.Fx.OnClientEvent:Connect(function(kind, a, b, color, radius)
 		return
 	end
 	if kind ~= "shot" then return end
+	if not Juice.allow("beams") then return end -- phone budget: drop cosmetic beams, never gameplay
 	if radius and radius > 0 then Juice.sfx("blast")
 	elseif color == Config.TOWERS.frost_deep.beam or color == Config.TOWERS.frost_mark.beam then Juice.sfx("frost") end
 	local len = (b - a).Magnitude
@@ -4436,4 +5023,234 @@ do
 		auraRing.CFrame = CFrame.new(r.Position.X, 0.15, r.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
 	end)
 end
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">Signals</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- First design pass signals (plan/ART-60-FIRST-PASS-SPECS.md). Presentation only: the server decides every event and its timing.
+-- ART-60 burst warning (edge vignette, gate marker, banner, horn, haptic), ART-61 Shellback cue + name card + armoured hit numbers +
+-- plate crack, ART-64 last-stand hero glow. Every item works with sound off (visual first). Reduce Effects keeps information and
+-- drops pulses/particles (Config.UI.reduceEffects or the player attribute "ReduceEffects").
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local Config = require(RS.V1.Config)
+
+local Signals = {}
+local WARN = Color3.fromRGB(255, 90, 78) -- ui.warn
+local INK = Color3.fromRGB(34, 40, 74) -- ui.night
+local GLOW = Color3.fromRGB(255, 214, 120) -- lamp.glow
+local MIST = Color3.fromRGB(170, 176, 190) -- fog.mist
+local player = Players.LocalPlayer
+local hud, juice, edges
+
+local function reduced(): boolean
+	return (Config.UI and Config.UI.reduceEffects) or player:GetAttribute("ReduceEffects") == true
+end
+
+local function plural(lore: string, n: number): string
+	if n == 1 then return lore end
+	return if string.sub(lore, -1) == "s" then lore .. "es" else lore .. "s"
+end
+
+--- Haptic pulse where the device supports it (never required for information). Settings: player attribute "Vibration" false = off.
+local function haptic()
+	if player:GetAttribute("Vibration") == false then return end
+	pcall(function()
+		local HS = game:GetService("HapticService")
+		local input = Enum.UserInputType.Gamepad1
+		if HS:IsVibrationSupported(input) and HS:IsMotorSupported(input, Enum.VibrationMotor.Small) then
+			HS:SetMotor(input, Enum.VibrationMotor.Small, 0.6)
+			task.delay(0.15, function() HS:SetMotor(input, Enum.VibrationMotor.Small, 0) end)
+		end
+	end)
+end
+
+local function buildEdges(gui)
+	local f = {}
+	local function edge(size, pos, anchor)
+		local e = Instance.new("Frame")
+		e.Size, e.Position, e.AnchorPoint = size, pos, anchor
+		e.BackgroundColor3, e.BackgroundTransparency, e.BorderSizePixel, e.Visible = WARN, 1, 0, false
+		local grad = Instance.new("UIGradient") -- soft inner edge
+		grad.Transparency = NumberSequence.new(0, 1)
+		grad.Parent = e
+		e.Parent = gui
+		table.insert(f, { frame = e, grad = grad })
+		return grad
+	end
+	edge(UDim2.new(1, 0, 0, 48), UDim2.fromScale(0, 0), Vector2.zero).Rotation = 90
+	edge(UDim2.new(1, 0, 0, 48), UDim2.fromScale(0, 1), Vector2.new(0, 1)).Rotation = -90
+	edge(UDim2.new(0, 48, 1, 0), UDim2.fromScale(0, 0), Vector2.zero).Rotation = 0
+	edge(UDim2.new(0, 48, 1, 0), UDim2.fromScale(1, 0), Vector2.new(1, 0)).Rotation = 180
+	return f
+end
+
+local function setEdges(alpha: number, tween: number?)
+	for _, e in edges do
+		e.frame.Visible = alpha < 1
+		if tween then TweenService:Create(e.frame, TweenInfo.new(tween), { BackgroundTransparency = alpha }):Play()
+		else e.frame.BackgroundTransparency = alpha end
+	end
+end
+
+--- ART-60. pos = enemy spawn point; info = { enemy, lore, count, spawnAt (server time) }.
+function Signals.burst(pos: Vector3, info)
+	local lead = math.max(0.5, info.spawnAt - workspace:GetServerTimeNow())
+	local n = info.count or 0
+	local text = `{n} {string.upper(plural(info.lore, n))}: INCOMING`
+	hud:banner(text, 2, math.min(lead, 3), { bg = INK, fg = WARN })
+	juice.sfx("horn")
+	haptic()
+	task.delay(lead, haptic)
+	-- 1. edge flash: two 0.25 s pulses at 35%, then held at 15% until the spawn, then a 0.4 s fade (max 2 flashes/s: WCAG 2.3.1)
+	task.spawn(function()
+		if reduced() then
+			setEdges(0.8)
+		else
+			for _ = 1, 2 do setEdges(0.65); task.wait(0.25); setEdges(1); task.wait(0.25) end
+			setEdges(0.85)
+		end
+		task.wait(math.max(0, lead - (if reduced() then 0 else 1)))
+		setEdges(1, 0.4)
+	end)
+	-- 2. world marker on the spawn gate: horn badge, count, a ring that empties over the warning
+	local anchor = Instance.new("Part")
+	anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.Transparency, anchor.Size = true, false, false, false, 1, Vector3.one
+	anchor.Position = pos + Vector3.new(0, 10, 0)
+	local g = Instance.new("BillboardGui")
+	g.Size, g.AlwaysOnTop, g.MaxDistance = UDim2.fromOffset(120, 64), true, 1000
+	local badge = Instance.new("TextLabel")
+	badge.Size, badge.BackgroundColor3, badge.Text, badge.TextColor3 = UDim2.fromOffset(56, 56), WARN, "!", Color3.new(1, 1, 1)
+	badge.Font, badge.TextScaled = Enum.Font.GothamBlack, true
+	Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
+	local ink = Instance.new("UIStroke")
+	ink.Thickness, ink.Color = 4, Color3.fromRGB(20, 20, 28)
+	ink.Parent = badge
+	badge.Parent = g
+	local cnt = Instance.new("TextLabel")
+	cnt.Size, cnt.Position, cnt.BackgroundTransparency, cnt.Text = UDim2.fromOffset(60, 56), UDim2.fromOffset(60, 0), 1, `x{n}`
+	cnt.TextColor3, cnt.TextStrokeTransparency, cnt.Font, cnt.TextScaled = Color3.new(1, 1, 1), 0, Enum.Font.GothamBlack, true
+	cnt.Parent = g
+	g.Parent = anchor
+	anchor.Parent = workspace
+	if not reduced() then TweenService:Create(ink, TweenInfo.new(lead), { Thickness = 0 }):Play() end -- "ring empties" placeholder
+	Debris:AddItem(anchor, lead + 1)
+	-- edge arrow when the gate is off screen (clamped inside the safe area)
+	local arrow = Instance.new("TextLabel")
+	arrow.Size, arrow.AnchorPoint, arrow.BackgroundColor3, arrow.Text = UDim2.fromOffset(56, 56), Vector2.new(0.5, 0.5), WARN, "!"
+	arrow.TextColor3, arrow.Font, arrow.TextScaled, arrow.Visible = Color3.new(1, 1, 1), Enum.Font.GothamBlack, true, false
+	Instance.new("UICorner", arrow).CornerRadius = UDim.new(1, 0)
+	arrow.Parent = hud.gui
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		if not anchor.Parent or not cam then conn:Disconnect(); arrow:Destroy(); return end
+		local sp, onScreen = cam:WorldToViewportPoint(anchor.Position)
+		local vs = cam.ViewportSize
+		if onScreen and sp.X > 0 and sp.X < vs.X and sp.Y > 0 and sp.Y < vs.Y then arrow.Visible = false; return end
+		local c = vs / 2
+		local d = Vector2.new(sp.X, sp.Y) - c
+		if sp.Z < 0 then d = -d end
+		if d.Magnitude < 1 then d = Vector2.new(0, -1) end
+		local m = 44
+		local k = math.min((c.X - m) / math.max(math.abs(d.X), 1e-3), (c.Y - m) / math.max(math.abs(d.Y), 1e-3))
+		local at = c + d * k
+		arrow.Position, arrow.Visible = UDim2.fromOffset(at.X, at.Y), true
+	end)
+	task.delay(lead + 1, function() if conn.Connected then conn:Disconnect() end; arrow:Destroy() end)
+end
+
+--- ART-61 first Shellback of the match: its own audio cue (always) and the name card (first matches only; text nil = audio only).
+function Signals.intro(enemyId: string, text: string?)
+	juice.sfx("clang")
+	task.delay(0.35, function() juice.sfx("clang2") end)
+	if text then hud:banner(text, 3, 2.5, { bg = Color3.fromRGB(240, 226, 190), fg = Color3.fromRGB(40, 30, 20) }) end
+end
+
+--- ART-61 armoured hit number: grey with a shield mark when armour cut it, white when the hit clearly got through.
+function Signals.hit(pos: Vector3, amount: number, armoured: boolean)
+	if not juice.allow("hitNums") then return end
+	local anchor = Instance.new("Part")
+	anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.Transparency, anchor.Size = true, false, false, false, 1, Vector3.one
+	anchor.Position = pos + Vector3.new(math.random() * 2 - 1, 1, math.random() * 2 - 1)
+	local g = Instance.new("BillboardGui")
+	g.Size, g.AlwaysOnTop, g.MaxDistance = UDim2.fromOffset(64, 22), true, 160
+	local l = Instance.new("TextLabel")
+	l.Size, l.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+	l.Text = if armoured then `◈{amount}` else tostring(amount) -- shield glyph = "armour ate most of it"
+	l.TextColor3 = if armoured then MIST else Color3.new(1, 1, 1)
+	l.TextStrokeTransparency, l.Font, l.TextScaled = 0.4, Enum.Font.GothamBold, true
+	l.Parent = g
+	g.Parent = anchor
+	anchor.Parent = workspace
+	TweenService:Create(anchor, TweenInfo.new(0.6), { Position = anchor.Position + Vector3.new(0, 3, 0) }):Play()
+	TweenService:Create(l, TweenInfo.new(0.6), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	Debris:AddItem(anchor, 0.7)
+end
+
+--- ART-61 plate crack: 3 shards fly off with one clang (shards, not a light burst, so it never reads as a death).
+function Signals.crack(pos: Vector3)
+	juice.sfx("crack")
+	juice.pop(pos, "CRACK!", GLOW)
+	if reduced() then return end
+	for i = 1, 3 do
+		local s = Instance.new("Part")
+		s.Size, s.Color, s.Material = Vector3.new(1.6, 0.4, 1.2), Color3.fromRGB(176, 140, 60), Enum.Material.Metal
+		s.Anchored, s.CanCollide, s.CanQuery, s.CanTouch = true, false, false, false
+		s.CFrame = CFrame.new(pos) * CFrame.Angles(0, i * 2.1, 0.4)
+		s.Parent = workspace
+		local dir = Vector3.new(math.cos(i * 2.1), 0, math.sin(i * 2.1))
+		TweenService:Create(s, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ CFrame = CFrame.new(pos + dir * 5 + Vector3.new(0, -2, 0)) * CFrame.Angles(1.5, i, 0), Transparency = 1 }):Play()
+		Debris:AddItem(s, 0.7)
+	end
+end
+
+--- ART-64 last stand: hero light +50% brightness, +4 range, breathing; a few rising sparks. Client-only; no stat.
+local glow = { on = false }
+local function heroLight(char)
+	local r = char and char:FindFirstChild("HumanoidRootPart")
+	if not r then return nil end
+	local l = r:FindFirstChild("LastStandLight")
+	if not l then
+		l = Instance.new("PointLight")
+		l.Name, l.Color, l.Brightness, l.Range, l.Enabled = "LastStandLight", GLOW, 0, 10, false
+		l.Parent = r
+	end
+	return l
+end
+function Signals.lastStand(on: boolean)
+	if on == glow.on then return end
+	glow.on = on
+	if not on then
+		for _, pl in Players:GetPlayers() do
+			local l = heroLight(pl.Character)
+			if l then l.Enabled = false end
+		end
+		return
+	end
+	task.spawn(function()
+		local t = 0
+		while glow.on do
+			for _, pl in Players:GetPlayers() do
+				local l = heroLight(pl.Character)
+				if l then
+					l.Enabled = true
+					l.Range = 14
+					l.Brightness = if reduced() then 1.5 else 1.5 + 0.5 * math.sin(t * math.pi) -- 2 s breathing
+					if not reduced() and math.random() < 0.15 then juice.burst(l.Parent.Position + Vector3.new(0, 2, 0), GLOW, 1.2) end
+				end
+			end
+			t += 0.1
+			task.wait(0.1)
+		end
+	end)
+end
+
+function Signals.start(h, j)
+	hud, juice = h, j
+	edges = buildEdges(h.gui)
+end
+
+return Signals
 ]]></ProtectedString></Properties></Item></Item></Item></Item></roblox>

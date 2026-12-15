@@ -20,7 +20,9 @@ local function default()
 	for _, r in Config.RESOURCES do res[r] = 0 end
 	return { schema = SCHEMA, resources = res, matches = 0, wins = 0, bestEndlessWave = 0, recentMatchIds = {}, txIds = {}, ledger = {}, treasury = { claims = 0, lastDay = -1, history = {} },
 		kingdom = { buildings = {}, lastSettle = 0, frac = {} }, daily = { day = -1, matches = 0 }, stats = { firstSeen = 0, lastSeen = 0, sessions = 0, days = 0 }, paidAt = {}, flags = {}, frozen = false, lock = nil,
-		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default } } -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		gear = { weapon = Config.GEAR.weapon.default, tack = Config.GEAR.tack.default }, -- Blacksmith/Stable picks (not economy; see Config.GEAR)
+		seen = {}, intro = {}, -- enemies met (preview NEW tag) and intro cards shown (ART-61/62); not economy fields
+		items = { secondWind = 0 }, milestones = {} } -- saved items (Second Wind) change only through Profile.item
 end
 
 local function retry(fn)
@@ -63,7 +65,18 @@ function Profile.load(player: Player)
 	for _, r in Config.RESOURCES do if got.resources[r] == nil then got.resources[r] = 0 end end
 	-- Town Hall tiers: every town starts with a free Town Hall (old saves at 0 are lifted; never lowered)
 	if (got.kingdom.buildings.TownHall or 0) < Config.TOWNHALL_START then got.kingdom.buildings.TownHall = Config.TOWNHALL_START end
+	if type(got.items) ~= "table" then got.items = { secondWind = 0 } end
+	got.items.secondWind = got.items.secondWind or 0
 	Profile.loaded[player.UserId] = got
+	pcall(function() player:SetAttribute("SecondWind", got.items.secondWind) end)
+	-- Left while we waited for the lock / storage: release now. Otherwise the autosave heartbeat would keep this server's lock
+	-- alive for a player who is gone, and every other server would put them on a temporary (unsaved) profile.
+	local here = false
+	for _, pl in Players:GetPlayers() do if pl == player then here = true end end
+	if not here then
+		Profile.release(player)
+		return nil
+	end
 	return got
 end
 
@@ -97,6 +110,45 @@ function Profile.apply(userId: number, delta: { [string]: number }, reason: stri
 	return true, nil
 end
 
+--- The single door for saved items (Second Wind). Idempotent by txId, clamped to [0, cap], journaled like resources.
+--- Returns ok, reason. Mirrors the count to the player's "SecondWind" attribute (display only).
+function Profile.item(userId: number, id: string, delta: number, reason: string, txId: string?): (boolean, string?)
+	local p = Profile.loaded[userId]
+	if not p then return false, "No profile" end
+	if id ~= "secondWind" or type(delta) ~= "number" or delta ~= delta or delta % 1 ~= 0 then return false, "Bad item" end
+	if txId and table.find(p.txIds, txId) then return false, "Duplicate transaction" end
+	local have = p.items[id] or 0
+	if have + delta < 0 then return false, "None left" end
+	local new = math.min(have + delta, Config.SECOND_WIND.cap)
+	if new == have then return false, "At cap" end
+	p.items[id] = new
+	if txId then
+		table.insert(p.txIds, txId)
+		if #p.txIds > 200 then table.remove(p.txIds, 1) end
+	end
+	table.insert(p.ledger, { t = os.time(), reason = reason, tx = txId, item = id, n = new - have })
+	if #p.ledger > 100 then table.remove(p.ledger, 1) end
+	for _, pl in Players:GetPlayers() do
+		if pl.UserId == userId then pcall(function() pl:SetAttribute("SecondWind", new) end) end
+	end
+	return true, nil
+end
+
+--- Milestone check after a paid win (Second Wind earn rules). Returns the list of milestone names that paid out.
+local function milestones(userId: number, p, info): { string }
+	local SW, out = Config.SECOND_WIND, {}
+	if not SW.enabled then return out end
+	local function try(key)
+		if p.milestones[key] then return end
+		if Profile.item(userId, "secondWind", 1, "milestone " .. key, "sw:" .. key) then table.insert(out, key) end
+		p.milestones[key] = true -- even at cap: a milestone pays once, ever
+	end
+	try("firstWin_" .. tostring(info.difficulty or Config.MATCH_DIFFICULTY))
+	if info.flawless then try("firstFlawless") end
+	if SW.everyWins > 0 and p.wins % SW.everyWins == 0 then try("wins" .. p.wins) end
+	return out
+end
+
 --- Exact undo of one applied tx (used when the save that should persist it fails). Removes exactly what was APPLIED
 --- (after hard-cap clamping), drops its ledger entry and txId so a retry works. No new txId, so repeated failures stay exact.
 function Profile.undo(userId: number, txId: string): boolean
@@ -105,7 +157,8 @@ function Profile.undo(userId: number, txId: string): boolean
 	for i = #p.ledger, 1, -1 do
 		local e = p.ledger[i]
 		if e.tx == txId then
-			for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end
+			if e.d then for r, n in e.d do p.resources[r] = math.max(0, (p.resources[r] or 0) - n) end end
+			if e.item then p.items[e.item] = math.max(0, (p.items[e.item] or 0) - e.n) end
 			table.remove(p.ledger, i)
 			local ti = table.find(p.txIds, txId)
 			if ti then table.remove(p.txIds, ti) end
@@ -163,12 +216,17 @@ function Profile.grant(userId: number, matchId: string, scale: number, won: bool
 	for r, base in Config.BRU do bundle[r] = math.floor(base * scale + 0.5) end -- server-computed; scale = difficulty x result
 	if not Profile.apply(userId, bundle, "match", "match:" .. matchId) then return false end
 	p.matches += 1
-	if won then p.wins += 1 end
+	local earned = {}
+	if won then
+		p.wins += 1
+		p.milestones = p.milestones or {}
+		earned = milestones(userId, p, info or {})
+	end
 	if info and info.mode == "Endless" then p.bestEndlessWave = math.max(p.bestEndlessWave or 0, info.wavesCleared or 0) end
 	table.insert(p.recentMatchIds, matchId)
 	if #p.recentMatchIds > 100 then table.remove(p.recentMatchIds, 1) end
 	task.spawn(Profile.saveId, userId) -- persist now: a server crash after paying must not lose the reward
-	return true
+	return true, nil, earned
 end
 
 --- Write now (used by claims so reward and claim state persist together, in one UpdateAsync).
@@ -209,7 +267,15 @@ function Profile.init(manualRelease: boolean?)
 	Players.PlayerAdded:Connect(function(pl) task.spawn(Profile.load, pl) end)
 	for _, pl in Players:GetPlayers() do task.spawn(Profile.load, pl) end
 	if not manualRelease then Players.PlayerRemoving:Connect(Profile.release) end -- Kingdom releases itself after settling
-	game:BindToClose(function() for _, pl in Players:GetPlayers() do Profile.release(pl) end end)
+	game:BindToClose(function() -- release everyone in parallel: shutdown gives ~30 s, and each release may retry with backoff
+		local left = 0
+		for _, pl in Players:GetPlayers() do
+			left += 1
+			task.spawn(function() pcall(Profile.release, pl); left -= 1 end)
+		end
+		local waited = 0
+		while left > 0 and waited < 25 do task.wait(0.5); waited += 0.5 end
+	end)
 	task.spawn(function() -- heartbeat: autosave, which also rewrites the lock time IN THE STORE so other servers see this one is alive
 		while true do
 			task.wait(HEARTBEAT)
